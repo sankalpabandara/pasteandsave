@@ -20,14 +20,21 @@ Build the packages and images first:
     node extension/build-store.mjs     -> store/pasteandsave-chrome-store-<v>.zip, store/pasteandsave-firefox-<v>.zip
     node scripts/store-images.mjs      -> store/images/*.png
 
-## The two packages are not the same
+## The two packages
 
-* **Chrome Web Store copy:** YouTube is switched off completely (nothing captured, no
-  button, no YouTube link ever sent to the site). The store does not accept extensions
-  that save YouTube videos. Its listing and screenshots never mention YouTube.
-* **Firefox copy:** the same extension as the one on pasteandsave.com, YouTube included.
-  AMO lists other YouTube downloaders today. If a reviewer objects, resubmit with the
-  Chrome copy's background.js.
+Both are the same extension as the one on pasteandsave.com, YouTube included. They
+differ only in which manifest sits at the top. The owner has chosen to ship YouTube
+to Chrome too and to carry the risk that Google removes the listing for it.
+
+* **Chrome Web Store copy:** saves from YouTube like every other site. The store does
+  not welcome YouTube downloaders, so the listing text and screenshots never name
+  YouTube: the capability is there, it is not advertised. A disclaimer that users save
+  only their own videos does not exempt it from the policy (SaveFrom.net Helper carried
+  one and was still removed in late 2025), so treat the quiet listing as the only real
+  protection, not the disclaimer. If Google removes the listing, resubmit a copy with
+  YouTube's hosts dropped from the manifest matches and `OFF_LIMITS` in background.js.
+* **Firefox copy:** the same extension. AMO lists other YouTube downloaders today, so no
+  change is needed there.
 
 ## Shared text
 
@@ -115,7 +122,7 @@ purposes unrelated to the single purpose, no use for credit or lending decisions
 
 **Notes for the reviewer (Test instructions):**
 
-No account or login needed. To test: open https://www.w3schools.com/html/html5_video.asp and press play on the video. The toolbar badge shows the file found, the popup lists it with a Save button, and hovering the video shows the Download now button. Saving downloads the MP4 directly. Pages whose video is streamed in pieces open on https://pasteandsave.com with the link filled in, where the user picks a quality. YouTube is deliberately switched off in this version: on youtube.com the extension captures nothing, draws no button and sends nothing.
+No account or login needed. To test: open https://www.w3schools.com/html/html5_video.asp and press play on the video. The toolbar badge shows the file found, the popup lists it with a Save button, and hovering the video shows the Download now button. Saving downloads the MP4 directly. Pages whose video is streamed in pieces open on https://pasteandsave.com with the link filled in, where the user picks a quality. The extension works only on content the user chooses to save, and the first run asks them to confirm they will save only videos they own or have permission to download.
 
 ## Firefox Add-ons (addons.mozilla.org/developers)
 
@@ -143,7 +150,7 @@ The manifest already declares the extension's data collection
 (browser_specific_settings.gecko.data_collection_permissions: browsingActivity), which
 Firefox shows people when they install it.
 
-**Notes to reviewer:** same as the Chrome notes, without the YouTube sentence.
+**Notes to reviewer:** same as the Chrome notes.
 
 ## After approval
 

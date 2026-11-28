@@ -88,13 +88,14 @@ details page and click Extension options):
 ## Store copies
 
 `node extension/build-store.mjs` writes the web store packages to `store/`.
-The Chrome Web Store does not accept extensions that save YouTube videos, so
-its copy is built with YouTube switched off completely (`OFF_LIMITS` in
-background.js, and the content script excluded from YouTube's pages). The
-Firefox copy is the same as the one on pasteandsave.com. Listing text, store
-images and the answers to each store's forms are in
-`docs/extension-store-listing.md`; `node scripts/store-images.mjs` draws the
-images.
+Both copies are the same extension as the one on pasteandsave.com, YouTube
+included; they differ only in which manifest sits at the top. The Chrome Web
+Store does not welcome extensions that save YouTube videos, so the listing
+text (the manifest name and description) never names YouTube, and a test
+guards that. The capability is there, it just is not advertised; the owner
+has chosen to carry the takedown risk. Listing text, store images and the
+answers to each store's forms are in `docs/extension-store-listing.md`;
+`node scripts/store-images.mjs` draws the images.
 
 ## Permissions it asks for and why
 

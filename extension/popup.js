@@ -178,6 +178,46 @@ function render() {
   };
 }
 
+// First-run disclaimer. The person agrees once that they will save only
+// videos they own or may download; after that this resolves straight away.
+// Stored locally, so it never leaves the browser.
+const CONSENT_KEY = "agreedToTerms";
+
+function requireConsent() {
+  return new Promise((resolve) => {
+    let store;
+    try {
+      store = api.storage.local;
+    } catch {
+      store = null;
+    }
+    if (!store) return resolve();
+    store.get({ [CONSENT_KEY]: false }, (res) => {
+      void api.runtime.lastError;
+      if (res && res[CONSENT_KEY]) return resolve();
+      const overlay = document.getElementById("consent");
+      const check = document.getElementById("consent-check");
+      const btn = document.getElementById("consent-continue");
+      if (!overlay || !check || !btn) return resolve();
+      document.body.classList.add("consent-open");
+      overlay.hidden = false;
+      check.addEventListener("change", () => {
+        btn.disabled = !check.checked;
+      });
+      btn.addEventListener("click", () => {
+        try {
+          store.set({ [CONSENT_KEY]: true });
+        } catch {
+          /* a save that fails just means the notice shows again next time */
+        }
+        overlay.hidden = true;
+        document.body.classList.remove("consent-open");
+        resolve();
+      });
+    });
+  });
+}
+
 async function init() {
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });
   if (!tab) return;
@@ -272,4 +312,4 @@ async function init() {
   render();
 }
 
-init();
+requireConsent().then(init);

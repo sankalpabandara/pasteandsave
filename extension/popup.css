@@ -282,6 +282,55 @@ footer a:hover {
 .grab-videos:hover { background: #ede9fe; }
 .grab-videos:disabled { opacity: .6; cursor: default; }
 
+/* First-run disclaimer. Shown once, until the person agrees. */
+.consent {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(12, 10, 20, 0.94);
+}
+body.consent-open {
+  min-height: 430px;
+}
+.consent-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+.consent-title {
+  font-size: 15px;
+  font-weight: 700;
+}
+.consent-text {
+  font-size: 12px;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.72);
+}
+.consent-agree {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 12px;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.82);
+  cursor: pointer;
+}
+.consent-agree input {
+  margin-top: 2px;
+  accent-color: #7c3aed;
+  cursor: pointer;
+}
+.consent .primary:disabled {
+  opacity: 0.5;
+  cursor: default;
+  box-shadow: none;
+}
+
 /* Per-site switch in the footer. */
 .site-toggle {
   display: flex;
