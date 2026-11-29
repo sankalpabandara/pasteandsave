@@ -115,7 +115,7 @@ export const TOOL_PAGES: ToolPage[] = [
       },
       {
         q: "Can I convert TikTok to MP3?",
-        a: "After you paste a link, use the Save as MP3 button. Only the audio track downloads, saved as an MP3 file.",
+        a: "After you paste a link, open the Audio tab and pick an MP3 option. Only the audio track downloads, saved as an MP3 file.",
       },
       {
         q: "Can I download private TikTok videos?",
@@ -128,6 +128,86 @@ export const TOOL_PAGES: ToolPage[] = [
       {
         q: "Do I need to install an app or extension?",
         a: "No. The whole tool works inside your web browser on any device.",
+      },
+    ],
+  },
+  {
+    slug: "tiktok-mp3-downloader",
+    navLabel: "TikTok MP3",
+    title: "TikTok MP3 Downloader: Save TikTok Sounds as MP3",
+    description:
+      "Download the sound of any public TikTok as an MP3, free. Paste the video link, open the Audio tab and keep the song or voice on your phone or computer.",
+    keywords: [
+      "tiktok mp3 downloader",
+      "tiktok to mp3",
+      "tiktok mp3 download",
+      "tiktok audio download",
+      "download tiktok sound",
+      "tiktok sound to mp3",
+      "tiktok audio downloader",
+    ],
+    h1: "TikTok MP3 Downloader",
+    tagline:
+      "Keep the song, sound or voice from any public TikTok as an MP3 file. Paste the link and save it in your browser.",
+    answer:
+      "Paste a TikTok video link here, then open the Audio tab and pick MP3 to keep only the sound. M4A keeps TikTok's original audio without converting it. Photo slideshows with music work too. It runs in your browser on a phone or a computer, with nothing to install and no account.",
+    placeholder: "Paste a TikTok video link here",
+    badge: { label: "MP3", color: "from-emerald-500 to-teal-500" },
+    features: [
+      {
+        title: "Just the sound",
+        body: "Only the audio track downloads, so the file is small and plays in any music app.",
+      },
+      {
+        title: "MP3 or M4A",
+        body: "MP3 plays on everything. M4A keeps TikTok's original sound without converting it.",
+      },
+      {
+        title: "Slideshows too",
+        body: "Photo slideshows with music work the same way. Paste the slideshow link and save its sound.",
+      },
+      {
+        title: "Free to use",
+        body: "There are no limits and no account. Open the page, paste the link and save.",
+      },
+    ],
+    stepsHeading: "How to download a TikTok sound as MP3",
+    steps: [
+      {
+        title: "Copy the video link",
+        body: "In TikTok, tap Share on a video that uses the sound, then Copy link.",
+      },
+      {
+        title: "Paste it here",
+        body: "Paste the link in the box above and press Download.",
+      },
+      {
+        title: "Open the Audio tab",
+        body: "Pick an MP3 option or M4A, and only the sound saves to your device.",
+      },
+    ],
+    deviceNote:
+      "It runs in the browser, so it works on iPhone, Android, Windows and Mac. On iPhone the file goes to the Files app, in Downloads.",
+    faqs: [
+      {
+        q: "How do I download a TikTok sound as MP3?",
+        a: "Copy the link of a video that uses the sound, paste it above and press Download. Then open the Audio tab and pick an MP3 option. Only the audio saves to your device.",
+      },
+      {
+        q: "Which link should I paste?",
+        a: "The link of a video that uses the sound. Open the video, tap Share, then Copy link, and paste it above. You get that video's audio, music and voices included.",
+      },
+      {
+        q: "Which MP3 quality should I pick?",
+        a: "TikTok stores its sound at a modest bitrate, so 256kbps already keeps everything there is and 320kbps only makes the file bigger. M4A keeps the original sound exactly.",
+      },
+      {
+        q: "Can I use a TikTok sound as my ringtone?",
+        a: "Yes, on your own phone. Save it as MP3 or M4A, then add it as a ringtone in Settings on Android, or use Use as Ringtone in the Files app on an iPhone with iOS 26 or newer.",
+      },
+      {
+        q: "Can I download sounds from private accounts?",
+        a: "No. The tool sees the same content as a logged out browser, so only public videos work.",
       },
     ],
   },
@@ -213,7 +293,7 @@ export const TOOL_PAGES: ToolPage[] = [
       },
       {
         q: "Can I extract just the audio from a Reel?",
-        a: "Yes. Use the Save as MP3 button after pasting the link to get only the sound track.",
+        a: "Yes. After pasting the link, open the Audio tab and pick MP3 to get only the sound track.",
       },
       {
         q: "Can I save Instagram videos on iPhone?",
@@ -295,7 +375,7 @@ export const TOOL_PAGES: ToolPage[] = [
       },
       {
         q: "Can I download just the audio from a Reel?",
-        a: "Yes. Use the Save as MP3 button after you paste the link.",
+        a: "Yes. After you paste the link, open the Audio tab and pick an MP3 option.",
       },
       {
         q: "Can I download Reels from private accounts?",
@@ -473,7 +553,7 @@ export const TOOL_PAGES: ToolPage[] = [
       },
       {
         q: "Can I get just the audio from a Reel?",
-        a: "Yes, use the Save as MP3 button after pasting the link.",
+        a: "Yes. After pasting the link, open the Audio tab and pick an MP3 option.",
       },
       {
         q: "Can I download Reels from private profiles?",
@@ -576,6 +656,86 @@ export const TOOL_PAGES: ToolPage[] = [
     ],
   },
   {
+    slug: "youtube-shorts-downloader",
+    navLabel: "YouTube Shorts",
+    title: "YouTube Shorts Downloader: Save Shorts as MP4 or MP3",
+    description:
+      "Download YouTube Shorts as HD MP4 or MP3, free. Paste the Shorts link and save it to your phone's gallery or your computer, with nothing to install.",
+    keywords: [
+      "youtube shorts downloader",
+      "download youtube shorts",
+      "youtube shorts download",
+      "save youtube shorts",
+      "youtube shorts to mp4",
+      "youtube shorts to mp3",
+      "shorts downloader",
+    ],
+    h1: "YouTube Shorts Downloader",
+    tagline:
+      "Save any public YouTube Short as an HD MP4 with sound, or keep just the audio as an MP3. Right in your browser.",
+    answer:
+      "Paste a YouTube Shorts link here and the Short saves as a normal MP4 with its sound, in the best quality YouTube keeps, often 1080p. For the sound alone, open the Audio tab and pick MP3. It runs in your browser on a phone or a computer, with nothing to install and no account.",
+    placeholder: "Paste a YouTube Shorts link here",
+    badge: { label: "Shorts", color: "from-red-600 to-red-500" },
+    features: [
+      {
+        title: "Made for Shorts links",
+        body: "Paste the youtube.com/shorts link exactly as the Share button gives it. Normal video links work too.",
+      },
+      {
+        title: "HD with sound",
+        body: "The picture and the sound are joined into one MP4, in the best quality YouTube keeps for that Short.",
+      },
+      {
+        title: "Shorts to MP3",
+        body: "If it is the song or the voice you want, open the Audio tab and save just the sound.",
+      },
+      {
+        title: "Free to use",
+        body: "There are no limits and no account. Open the page, paste the link and save.",
+      },
+    ],
+    stepsHeading: "How to download a YouTube Short",
+    steps: [
+      {
+        title: "Copy the link",
+        body: "Under the Short, tap Share, then Copy link.",
+      },
+      {
+        title: "Paste it here",
+        body: "Paste the link in the box above and press Download.",
+      },
+      {
+        title: "Save the file",
+        body: "Pick an MP4 quality, or open the Audio tab for an MP3.",
+      },
+    ],
+    deviceNote:
+      "It runs in the browser, so it works on iPhone, Android, Windows and Mac. On iPhone the file goes to the Files app first; open it and tap Save Video to put it in Photos.",
+    faqs: [
+      {
+        q: "How do I download a YouTube Short?",
+        a: "Tap Share under the Short, then Copy link. Paste the link in the box above, press Download and pick a quality. The MP4 saves to your phone or computer.",
+      },
+      {
+        q: "Can I save Shorts to my gallery?",
+        a: "Yes. On Android the file shows up in your gallery on its own. On iPhone it goes to the Files app; open it, tap Share and choose Save Video to move it into Photos.",
+      },
+      {
+        q: "Do downloaded Shorts have sound?",
+        a: "Yes. The picture and the sound are joined into one MP4 before the download starts, so the file plays with sound.",
+      },
+      {
+        q: "Can I convert a Short to MP3?",
+        a: "Yes. After the Short is looked up, open the Audio tab and pick an MP3 option instead of a video quality. Only the audio downloads.",
+      },
+      {
+        q: "Can I download private or members only Shorts?",
+        a: "No. The downloader sees what a logged out visitor sees, so only public Shorts can be saved.",
+      },
+    ],
+  },
+  {
     slug: "youtube-to-mp3",
     navLabel: "YouTube MP3",
     title: "YouTube to MP3 Converter: Free High Quality Downloads",
@@ -602,8 +762,8 @@ export const TOOL_PAGES: ToolPage[] = [
         body: "The converter takes YouTube's best audio stream and encodes the MP3 at the highest quality setting, up to 320kbps.",
       },
       {
-        title: "One button",
-        body: "Paste the link, press Save as MP3 and the converted file downloads when it is ready.",
+        title: "A few taps",
+        body: "Paste the link, open the Audio tab and pick a bitrate. The converted file downloads when it is ready.",
       },
       {
         title: "Music, podcasts and Shorts",
@@ -625,7 +785,7 @@ export const TOOL_PAGES: ToolPage[] = [
         body: "Put the link in the box and press Download to look the video up.",
       },
       {
-        title: "Press Save as MP3",
+        title: "Pick MP3 in the Audio tab",
         body: "The audio converts to MP3 and downloads to your device once it finishes.",
       },
     ],
@@ -634,7 +794,7 @@ export const TOOL_PAGES: ToolPage[] = [
     faqs: [
       {
         q: "How do I convert a YouTube video to MP3?",
-        a: "Paste the video link above, then press the Save as MP3 button. The conversion runs on its own and the MP3 downloads when it is done.",
+        a: "Paste the video link above, then open the Audio tab and pick an MP3 bitrate. The conversion runs on its own and the MP3 downloads when it is done.",
       },
       {
         q: "What audio quality do I get?",
@@ -716,7 +876,7 @@ export const TOOL_PAGES: ToolPage[] = [
         body: "Put the link in the box at the top of this page and press Download.",
       },
       {
-        title: "Press Save as MP3",
+        title: "Pick MP3 in the Audio tab",
         body: "The audio converts and downloads to your device once it is ready.",
       },
     ],
@@ -725,7 +885,7 @@ export const TOOL_PAGES: ToolPage[] = [
     faqs: [
       {
         q: "How do I convert a video link to MP3?",
-        a: "Paste the link into the box above, wait for it to look the video up, then press Save as MP3 instead of picking a video quality.",
+        a: "Paste the link into the box above, wait for it to look the video up, then open the Audio tab and pick an MP3 option instead of a video quality.",
       },
       {
         q: "Which sites work with this MP3 converter?",
@@ -824,7 +984,7 @@ export const TOOL_PAGES: ToolPage[] = [
       },
       {
         q: "Can I extract audio from a Twitter video?",
-        a: "Use the Save as MP3 button to download only the audio.",
+        a: "Yes. After pasting the link, open the Audio tab and pick an MP3 option to download only the audio.",
       },
       {
         q: "Is this free?",

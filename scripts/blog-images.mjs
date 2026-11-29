@@ -440,6 +440,8 @@ const COVERS = [
   ["download-youtube-shorts", "HOW TO GUIDE", "How to Download YouTube Shorts", motif.phoneIcon("play"), "Phone showing a play button and a download button for saving YouTube Shorts"],
   ["download-pinterest-videos", "HOW TO GUIDE", "How to Download Pinterest Videos", motif.phoneIcon("photo"), "Phone showing a picture icon and a download button for saving Pinterest videos"],
   ["save-videos-for-whatsapp-status", "HOW TO GUIDE", "Save a Video for Your WhatsApp Status", motif.phoneIcon("chat"), "Phone showing a chat bubble and a download button for posting a saved video as a WhatsApp Status"],
+  ["make-a-tiktok-sound-your-ringtone", "HOW TO GUIDE", "Make a TikTok Sound Your Ringtone", motif.phoneIcon("speaker"), "Phone showing a speaker icon and a download button for turning a TikTok sound into a ringtone"],
+  ["which-sites-can-you-download-videos-from", "HOW TO GUIDE", "Which Sites Can You Download Videos From?", motif.phoneIcon("globe"), "Phone showing a globe icon and a download button for saving videos from websites"],
   ["video-wont-download", "FIX A PROBLEM", "Why a Video Won't Download", motif.trouble, "Warning sign representing a video that will not download"],
 ];
 
@@ -608,6 +610,32 @@ const DIAGRAMS = [
           { icon: "download", label: "Download it", sub: "Paste it into PasteAndSave" },
           { icon: "photo", label: "Open your gallery", sub: "Photos or the Download folder" },
           { icon: "chat", label: "Post it as Status", sub: "Pick it from your gallery" },
+        ],
+      }),
+  },
+  {
+    file: "tiktok-sound-to-ringtone-steps.webp",
+    alt: "Three steps to a ringtone: save the TikTok sound as MP3 or M4A, keep it to 30 seconds or less on iPhone, then set it as your ringtone",
+    svg: () =>
+      steps({
+        title: "From a TikTok sound to your ringtone",
+        items: [
+          { icon: "note", label: "Save the sound", sub: "As MP3 or M4A, with PasteAndSave" },
+          { icon: "clock", label: "Keep it short", sub: "30 seconds or less on iPhone" },
+          { icon: "speaker", label: "Set as ringtone", sub: "Files on iPhone, Settings on Android" },
+        ],
+      }),
+  },
+  {
+    file: "which-sites-you-can-download-videos-from.webp",
+    alt: "Two columns: what you can download, such as public social posts, video sites, music sites and players on news sites, and what stays locked, such as Netflix, Spotify and private posts",
+    svg: () =>
+      columns({
+        title: "What you can download, and what stays locked",
+        h: 560,
+        cols: [
+          { heading: "You can download", icon: "check", color: C.green, soft: C.greenSoft, items: ["Public posts on TikTok, Instagram, Facebook and X", "YouTube, Vimeo, Twitch and Dailymotion", "SoundCloud, Bandcamp and other music sites", "Players on many news and company sites"] },
+          { heading: "Stays locked", icon: "cross", color: C.red, soft: C.redSoft, items: ["Netflix, Disney+ and Prime Video", "Spotify and Apple Music", "Private and members only posts", "Anything behind a login or paywall"] },
         ],
       }),
   },

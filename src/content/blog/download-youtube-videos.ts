@@ -10,7 +10,7 @@ export const post: BlogPost = {
     "Copy the link, paste it, pick a quality. Here is the full walk through for every device, and why the 1080p version takes a few seconds longer than 720p.",
   category: "guides",
   published: "2026-10-29",
-  updated: "2026-10-29",
+  updated: "2026-11-29",
   keywords: [
     "download youtube videos",
     "youtube video downloader",
@@ -48,7 +48,7 @@ This guide covers every device, then the two things that confuse people most: wh
 Before using any downloader, know the official routes:
 
 * **YouTube Premium** lets you save videos inside the YouTube app for offline viewing. You can't move them out of the app, but for watching on a flight it is the simplest option.
-* **Your own uploads** can be downloaded from YouTube Studio. Open **Content**, find the video, open the three dot menu and choose **Download**.
+* **Your own uploads** can be downloaded from YouTube Studio. Open **Content**, find the video, open the three dot menu and choose **Download**. To save your whole channel at once, Google Takeout exports every video as one archive.
 
 For everything else, YouTube's terms ask for the owner's permission. The [legal lesson](/blog/is-it-legal-to-download-videos) explains what that means in practice, and when a video is free to save, such as one released under Creative Commons.
 
@@ -94,7 +94,7 @@ YouTube keeps its HD and 4K versions as picture only, with the sound in a separa
 
 ## YouTube Shorts
 
-Shorts work exactly like normal videos. Tap **Share** on the Short, then **Copy link**, and paste it. Because Shorts are tall, PasteAndSave names their quality by the short side, so a 1080 by 1920 Short is listed as **1080p**.
+Shorts work exactly like normal videos. Tap **Share** on the Short, then **Copy link**, and paste it. Because Shorts are tall, PasteAndSave names their quality by the short side, so a 1080 by 1920 Short is listed as **1080p**. The [Shorts guide](/blog/download-youtube-shorts) covers saving them to your gallery, as MP3, and on a computer.
 
 ## Just the audio
 

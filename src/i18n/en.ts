@@ -101,7 +101,7 @@ export const dict = {
       },
       {
         q: "Can I convert a video link straight to MP3?",
-        a: "Yes. After you paste a link and look it up, use the Save as MP3 button instead of picking a video quality. Only the audio track downloads.",
+        a: "Yes. After you paste a link and look it up, open the Audio tab and pick an MP3 option instead of a video quality. Only the audio track downloads.",
       },
     ],
   },

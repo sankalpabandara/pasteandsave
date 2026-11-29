@@ -92,7 +92,7 @@ Some pins don't hold a video at all. They point to a video on YouTube, TikTok, I
 
 ## Just the sound
 
-Recipe videos, workouts and craft pins often have music or a voiceover worth keeping. After pasting the link, choose **MP3** to save only the audio. [Convert a Video to MP3](/blog/convert-video-to-mp3) explains what the bitrate options mean.
+Recipe videos, workouts and craft pins often have music or a voiceover worth keeping. After pasting the link, open the **Audio** tab and pick an MP3 option to save only the audio. [Convert a Video to MP3](/blog/convert-video-to-mp3) explains what the bitrate options mean.
 
 ## Pins that won't download
 

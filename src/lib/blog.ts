@@ -15,6 +15,8 @@ import { post as redditGuide } from "@/content/blog/download-reddit-videos-with-
 import { post as pinterestGuide } from "@/content/blog/download-pinterest-videos";
 import { post as phoneGuide } from "@/content/blog/save-videos-on-iphone-and-android";
 import { post as statusGuide } from "@/content/blog/save-videos-for-whatsapp-status";
+import { post as ringtoneGuide } from "@/content/blog/make-a-tiktok-sound-your-ringtone";
+import { post as sitesGuide } from "@/content/blog/which-sites-can-you-download-videos-from";
 import { post as mp3Guide } from "@/content/blog/convert-video-to-mp3";
 import { post as troubleshooting } from "@/content/blog/video-wont-download";
 import { IMAGES, type BlogImage } from "@/content/blog/images";
@@ -45,6 +47,8 @@ export const POSTS: BlogPost[] = [
   phoneGuide,
   statusGuide,
   mp3Guide,
+  ringtoneGuide,
+  sitesGuide,
   troubleshooting,
 ];
 

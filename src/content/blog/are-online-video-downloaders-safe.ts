@@ -11,7 +11,7 @@ export const post: BlogPost = {
   category: "basics",
   lesson: 5,
   published: "2026-10-29",
-  updated: "2026-10-29",
+  updated: "2026-11-29",
   keywords: [
     "are video downloaders safe",
     "safe video downloader",
@@ -84,6 +84,8 @@ If you see any one of these, close the tab:
 7. It promises things that aren't possible, such as private accounts or Netflix films. A tool can't reach what you can't watch while logged out, and paid streaming is copy protected.
 
 The last one matters more than it looks. A site that claims to download private videos is either lying or asking for your login, and neither is good news for you.
+
+You don't have to take our word for the rest. Google's own answers for searches like "TikTok to MP3" now tell people to watch out for pop ups and ads on converter sites, and Reddit threads about YouTube converters are full of people tired of fake copies of well known sites.
 
 ## What a safe downloader does with your data
 

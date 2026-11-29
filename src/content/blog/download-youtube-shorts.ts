@@ -30,7 +30,7 @@ export const post: BlogPost = {
     },
     {
       q: "Do downloaded Shorts keep their sound?",
-      a: "Yes. The picture and the sound are joined into one MP4 on our server, so the file plays with sound. If you only want the audio, pick MP3 in the list instead of a video quality.",
+      a: "Yes. The picture and the sound are joined into one MP4 on our server, so the file plays with sound. If you only want the audio, open the Audio tab and pick an MP3 option instead of a video quality.",
     },
     {
       q: "How long can a YouTube Short be?",
@@ -41,7 +41,7 @@ export const post: BlogPost = {
       a: "PasteAndSave names a tall video's quality by its short side, the width. A Short that is 1080 pixels wide and 1920 tall is listed as 1080p, the same name a wide video of that sharpness gets.",
     },
   ],
-  tool: { href: "/youtube-video-downloader", label: "Open the YouTube downloader" },
+  tool: { href: "/youtube-shorts-downloader", label: "Open the YouTube Shorts downloader" },
   body: `
 A YouTube Short loops forever inside the app, but there is no button that saves it to your phone as a file. YouTube's own download keeps it inside the app, and only while you pay for Premium. To keep a Short in your gallery, send it to a friend, or watch it with no signal, you need it as an MP4.
 
@@ -64,7 +64,7 @@ Because Shorts stand upright, PasteAndSave names their quality by the short side
 
 1. Open the Short in the YouTube app.
 2. Tap **Share**, then **Copy link**. On some phones the Share button sits under the three dots on the right.
-3. Open Safari or Chrome and go to the [YouTube downloader](/youtube-video-downloader).
+3. Open Safari or Chrome and go to the [YouTube Shorts downloader](/youtube-shorts-downloader).
 4. Paste the link into the box and tap **Download**.
 5. Pick a quality. **1080p** is the full picture for most Shorts. **720p** looks almost the same on a phone and takes about half the space.
 
@@ -83,11 +83,11 @@ The [iPhone and Android guide](/blog/save-videos-on-iphone-and-android) has more
 
 ## Download a Short on a computer
 
-On a computer a Short opens in the browser, so the address bar already holds the link. Copy it, paste it into the [YouTube downloader](/youtube-video-downloader), and the MP4 goes to your Downloads folder. Tall videos play fine on a computer; most players simply add black bars at the sides.
+On a computer a Short opens in the browser, so the address bar already holds the link. Copy it, paste it into the [YouTube Shorts downloader](/youtube-shorts-downloader), and the MP4 goes to your Downloads folder. Tall videos play fine on a computer; most players simply add black bars at the sides.
 
 ## Just the sound
 
-Plenty of Shorts are really about a song, a sound or a voice. After pasting the link, choose **MP3** in the list and only the audio is saved, in a file far smaller than the video. The [MP3 guide](/blog/convert-video-to-mp3) explains the bitrate options and why the highest one rarely sounds better than the original.
+Plenty of Shorts are really about a song, a sound or a voice. After pasting the link, open the **Audio** tab and pick an MP3 option, and only the audio is saved, in a file far smaller than the video. The [MP3 guide](/blog/convert-video-to-mp3) explains the bitrate options and why the highest one rarely sounds better than the original.
 
 ## Your own Shorts
 
@@ -110,6 +110,6 @@ For every error message and what it means, see [Why a Video Won't Download](/blo
 
 A saved Short is great for watching offline or showing a friend. Posting someone else's Short as your own, or reusing it in your own videos without asking, is a different matter, even with credit. The [legal lesson](/blog/is-it-legal-to-download-videos) explains where the lines are, in plain words.
 
-Paste a Shorts link into the [YouTube downloader](/youtube-video-downloader) to save it as MP4 or MP3.
+Paste a Shorts link into the [YouTube Shorts downloader](/youtube-shorts-downloader) to save it as MP4 or MP3.
 `,
 };
