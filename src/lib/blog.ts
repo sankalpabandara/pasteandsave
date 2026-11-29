@@ -7,11 +7,14 @@ import { post as safetyGuide } from "@/content/blog/are-online-video-downloaders
 import { post as tiktokGuide } from "@/content/blog/download-tiktok-without-watermark";
 import { post as instagramGuide } from "@/content/blog/download-instagram-reels";
 import { post as youtubeGuide } from "@/content/blog/download-youtube-videos";
+import { post as shortsGuide } from "@/content/blog/download-youtube-shorts";
 import { post as playlistGuide } from "@/content/blog/download-youtube-playlist";
 import { post as facebookGuide } from "@/content/blog/download-facebook-videos";
 import { post as xGuide } from "@/content/blog/download-twitter-x-videos";
 import { post as redditGuide } from "@/content/blog/download-reddit-videos-with-sound";
+import { post as pinterestGuide } from "@/content/blog/download-pinterest-videos";
 import { post as phoneGuide } from "@/content/blog/save-videos-on-iphone-and-android";
+import { post as statusGuide } from "@/content/blog/save-videos-for-whatsapp-status";
 import { post as mp3Guide } from "@/content/blog/convert-video-to-mp3";
 import { post as troubleshooting } from "@/content/blog/video-wont-download";
 import { IMAGES, type BlogImage } from "@/content/blog/images";
@@ -33,11 +36,14 @@ export const POSTS: BlogPost[] = [
   tiktokGuide,
   instagramGuide,
   youtubeGuide,
+  shortsGuide,
   playlistGuide,
   facebookGuide,
   xGuide,
   redditGuide,
+  pinterestGuide,
   phoneGuide,
+  statusGuide,
   mp3Guide,
   troubleshooting,
 ];

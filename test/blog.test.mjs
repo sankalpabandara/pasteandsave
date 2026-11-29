@@ -25,6 +25,7 @@ const ROUTES = new Set([
   "/",
   "/blog",
   "/extension",
+  "/supported-sites",
   "/terms",
   "/privacy",
   ...TOOL_PAGES.map((t) => `/${t.slug}`),

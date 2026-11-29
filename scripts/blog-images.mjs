@@ -437,6 +437,9 @@ const COVERS = [
   ["download-reddit-videos-with-sound", "HOW TO GUIDE", "Download Reddit Videos With Sound", motif.merge, "A video track and a sound track joined into one file"],
   ["save-videos-on-iphone-and-android", "HOW TO GUIDE", "Save Videos on iPhone and Android", motif.twoPhones, "Two phones showing the Files app and the photo gallery"],
   ["convert-video-to-mp3", "HOW TO GUIDE", "Convert a Video to MP3", motif.mp3, "Large music note above the letters MP3"],
+  ["download-youtube-shorts", "HOW TO GUIDE", "How to Download YouTube Shorts", motif.phoneIcon("play"), "Phone showing a play button and a download button for saving YouTube Shorts"],
+  ["download-pinterest-videos", "HOW TO GUIDE", "How to Download Pinterest Videos", motif.phoneIcon("photo"), "Phone showing a picture icon and a download button for saving Pinterest videos"],
+  ["save-videos-for-whatsapp-status", "HOW TO GUIDE", "Save a Video for Your WhatsApp Status", motif.phoneIcon("chat"), "Phone showing a chat bubble and a download button for posting a saved video as a WhatsApp Status"],
   ["video-wont-download", "FIX A PROBLEM", "Why a Video Won't Download", motif.trouble, "Warning sign representing a video that will not download"],
 ];
 
@@ -565,6 +568,46 @@ const DIAGRAMS = [
           { caption: "Tap Share, then Copy link", screen: screen.share("Copy link") },
           { caption: "Paste it into PasteAndSave", screen: screen.paste("x.com/user/status/18...") },
           { caption: "Pick a quality or photo", screen: screen.qualities(["1080p MP4", "720p MP4", "Photo 1"]) },
+        ],
+      }),
+  },
+  {
+    file: "download-youtube-short-steps.webp",
+    alt: "Three phone screens: tap Share and Copy link under a YouTube Short, paste the link into PasteAndSave, then pick an MP4 quality or MP3",
+    svg: () =>
+      phoneSteps({
+        title: "Saving a YouTube Short",
+        screens: [
+          { caption: "Tap Share, then Copy link", screen: screen.share("Copy link") },
+          { caption: "Paste it into PasteAndSave", screen: screen.paste("youtube.com/shorts/aB3...") },
+          { caption: "Pick MP4 or MP3 and save", screen: screen.qualities(["1080p MP4", "720p MP4", "MP3"]) },
+        ],
+      }),
+  },
+  {
+    file: "download-pinterest-video-steps.webp",
+    alt: "Three phone screens: tap Share and Copy link on a Pinterest video pin, paste the pin.it link into PasteAndSave, then pick a quality and save",
+    svg: () =>
+      phoneSteps({
+        title: "Saving a Pinterest video",
+        screens: [
+          { caption: "Tap Share, then Copy link", screen: screen.share("Copy link") },
+          { caption: "Paste it into PasteAndSave", screen: screen.paste("pin.it/3xY...") },
+          { caption: "Pick a quality and save", screen: screen.qualities(["HD MP4", "SD MP4", "MP3"]) },
+        ],
+      }),
+  },
+  {
+    file: "video-to-whatsapp-status-steps.webp",
+    alt: "Four steps from an app to a WhatsApp Status: copy the link, download it with PasteAndSave, open your gallery, then post it as your Status",
+    svg: () =>
+      steps({
+        title: "From any app to your WhatsApp Status",
+        items: [
+          { icon: "link", label: "Copy the link", sub: "In TikTok, Instagram or YouTube" },
+          { icon: "download", label: "Download it", sub: "Paste it into PasteAndSave" },
+          { icon: "photo", label: "Open your gallery", sub: "Photos or the Download folder" },
+          { icon: "chat", label: "Post it as Status", sub: "Pick it from your gallery" },
         ],
       }),
   },
