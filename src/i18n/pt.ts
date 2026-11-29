@@ -6,7 +6,7 @@ export const dict: Dict = {
   meta: {
     homeTitle: "Baixar vídeos grátis online: MP4 e MP3 de qualquer link",
     homeDescription:
-      "Cole um link e salve vídeo ou áudio do TikTok, Instagram, Facebook, X e mais de 1000 sites. MP4 em HD e MP3 grátis, sem cadastro e sem instalar nada.",
+      "Baixe vídeos do TikTok, Instagram, Facebook, YouTube e mais de 1000 sites pelo celular, sem aplicativo e sem cadastro. Salve em MP4 HD ou MP3, grátis.",
     ogTitle: "{site}: baixador de vídeos grátis online",
     ogDescription:
       "Cole um link e salve vídeo ou áudio do TikTok, Instagram, Facebook, X e mais de 1000 sites. Grátis, em HD e sem cadastro.",
@@ -33,12 +33,12 @@ export const dict: Dict = {
   home: {
     h1Line1: "Baixador de vídeos",
     h1Line2: "grátis e online",
-    lead: "Cole o link de um vídeo do TikTok, Instagram, Facebook, YouTube, X ou de qualquer um dos mais de 1000 sites compatíveis e baixe em MP4 ou MP3. Grátis, em HD, sem cadastro e sem instalar nenhum programa.",
+    lead: "Cole o link de um vídeo do TikTok, Instagram, Facebook, YouTube, X ou de qualquer um dos mais de 1000 sites compatíveis e baixe em MP4 ou MP3. Grátis, em HD e sem cadastro. Funciona no navegador do celular, sem instalar aplicativo.",
     aboutHeading: "Baixe vídeos a partir de um link, de qualquer rede social",
     about1:
-      "O {site} é um baixador de vídeos online e gratuito que funciona com mais de 1000 sites. Cole um link público do TikTok, Instagram, Facebook, YouTube, X, Pinterest, Reddit, LinkedIn, Threads, Vimeo, SoundCloud ou de uma plataforma menor. O site é detectado sozinho, então não há menu para escolher. Todas as qualidades disponíveis aparecem em uma lista, de arquivos SD pequenos até Full HD e, quando o original oferece, 4K. Os arquivos são salvos como MP4 comuns, que tocam em qualquer aparelho, sem precisar de outro programa.",
+      "O {site} é um baixador de vídeos online e gratuito que funciona com mais de 1000 sites. Cole um link público do TikTok, Instagram, Facebook, YouTube, X, Pinterest, Reddit, LinkedIn, Vimeo, SoundCloud ou de uma plataforma menor. O site é detectado sozinho, então não há menu para escolher. Todas as qualidades disponíveis aparecem em uma lista, de arquivos SD pequenos até Full HD e, quando o original oferece, 4K. Os arquivos são salvos como MP4 comuns, que tocam em qualquer aparelho, sem precisar de outro programa.",
     about2Before:
-      "Se você só precisa do áudio, cada página daqui também serve para baixar MP3. Um botão converte o vídeo em MP3 com a melhor qualidade que o original oferece, até 320 kbps. As pessoas usam isso para salvar sons do TikTok, músicas do YouTube, podcasts e áudios de Reels. Também existe um ",
+      "Se você só precisa do áudio, cada página daqui também serve para baixar MP3. Abra a aba Áudio e escolha MP3, de 64 a 320 kbps, ou M4A para manter o som original. As pessoas usam isso para salvar sons do TikTok, músicas do YouTube, podcasts e áudios de Reels. Também existe um ",
     about2Link: "conversor de vídeo para MP3",
     about2After: " para ir direto do link ao áudio.",
     about3Before:
@@ -96,6 +96,14 @@ export const dict: Dict = {
       {
         q: "Posso converter um link de vídeo direto para MP3?",
         a: "Sim. Depois de colar o link, abra a aba Áudio em vez de escolher uma qualidade de vídeo. Só a faixa de áudio é baixada.",
+      },
+      {
+        q: "Como salvar o vídeo na galeria do celular?",
+        a: "No Android, o vídeo vai para a pasta de downloads e aparece na galeria em poucos segundos, inclusive nos celulares Samsung. No iPhone, o Safari salva no app Arquivos: abra o vídeo, toque em compartilhar e escolha Salvar Vídeo para mandar para o app Fotos.",
+      },
+      {
+        q: "Tem extensão para baixar vídeos no navegador?",
+        a: "Tem. A extensão do PasteAndSave para Chrome e Firefox coloca um botão de download nos vídeos enquanto você navega, então você nem precisa copiar o link. Ela fica na página Extensão, no menu do site.",
       },
     ],
   },
@@ -175,9 +183,9 @@ export const dict: Dict = {
     LOGIN_ONLY: "Este vídeo só pode ser assistido com login, ou foi retirado do ar, então não dá para baixar aqui.",
     EMBED_ONLY:
       "O dono deste vídeo só deixa ele tocar no próprio site. Cole o endereço da página onde você assistiu.",
-    AGE_RESTRICTED: "Este vídeo tem restrição de idade e pede login, então não conseguimos acessá-lo.",
+    AGE_RESTRICTED: "Este vídeo tem restrição de idade e pede login, então não temos acesso a ele.",
     PRIVATE: "É privado, então não pode ser baixado.",
-    GEO_BLOCKED: "Este vídeo está bloqueado na região do nosso servidor, então não conseguimos acessá-lo.",
+    GEO_BLOCKED: "Este vídeo está bloqueado na região do nosso servidor, então não temos acesso a ele.",
     UPSTREAM_BLOCKED: "Este site está recusando o nosso servidor agora. Espere um minuto e tente de novo.",
     EXTRACTOR_TIMEOUT: "Demorou demais e o tempo acabou. Tente de novo.",
     NOT_MEDIA: "Este link é um documento, não um vídeo, áudio ou foto, então não há nada para salvar.",
@@ -206,7 +214,8 @@ export const toolNames: Record<string, ToolName> = {
   "pinterest-video-downloader": { navLabel: "Pinterest", h1: "Baixar vídeos do Pinterest" },
   "reddit-video-downloader": { navLabel: "Reddit", h1: "Baixar vídeos do Reddit" },
   "linkedin-video-downloader": { navLabel: "LinkedIn", h1: "Baixar vídeos do LinkedIn" },
-  "threads-video-downloader": { navLabel: "Threads", h1: "Baixar vídeos do Threads" },
+  "youtube-shorts-downloader": { navLabel: "YouTube Shorts", h1: "Baixar Shorts do YouTube" },
+  "tiktok-mp3-downloader": { navLabel: "TikTok MP3", h1: "Baixar MP3 do TikTok" },
   "vimeo-video-downloader": { navLabel: "Vimeo", h1: "Baixar vídeos do Vimeo" },
   "dailymotion-video-downloader": { navLabel: "Dailymotion", h1: "Baixar vídeos do Dailymotion" },
   "soundcloud-mp3-downloader": { navLabel: "SoundCloud", h1: "Baixar MP3 do SoundCloud" },
@@ -228,9 +237,13 @@ export const tools: Record<string, ToolCopy> = {
       "tiktok para mp3",
       "baixar audio do tiktok",
       "baixar tiktok em hd",
+      "tirar marca d'agua do tiktok",
+      "baixar fotos do tiktok",
     ],
     tagline:
       "Salve qualquer vídeo público do TikTok em HD, sem marca d'água no arquivo. Funciona no seu navegador e você nunca precisa fazer login.",
+    answer:
+      "Cole aqui o link de um vídeo do TikTok e ele é salvo como um MP4 comum, sem marca d'água. Se quiser só o som, abra a aba Áudio e escolha MP3. Funciona no navegador do celular ou do computador, sem aplicativo e sem criar conta.",
     placeholder: "Cole aqui o link de um vídeo do TikTok",
     features: [
       {
@@ -287,6 +300,14 @@ export const tools: Record<string, ToolCopy> = {
         q: "Preciso instalar um app ou uma extensão?",
         a: "Não. A ferramenta inteira funciona dentro do seu navegador, em qualquer aparelho.",
       },
+      {
+        q: "Como tirar a marca d'água do TikTok online?",
+        a: "Você não precisa tirar nada. Cole aqui o link do vídeo e baixe o arquivo sem a marca d'água que o TikTok coloca quando você salva pelo app. Tudo acontece no navegador, sem instalar aplicativo.",
+      },
+      {
+        q: "Posso baixar as fotos de um TikTok?",
+        a: "Pode. Cole o link de um post de fotos e elas aparecem uma por uma, prontas para salvar. Quando o TikTok inclui música no post, ela fica na aba Áudio.",
+      },
     ],
   },
   "instagram-video-downloader": {
@@ -306,6 +327,8 @@ export const tools: Record<string, ToolCopy> = {
     ],
     tagline:
       "Salve vídeos, Reels, stories e fotos do Instagram em HD. Você nunca faz login e não há nada para instalar.",
+    answer:
+      "Cole aqui o link de um Reel, vídeo ou publicação do Instagram e ele é salvo em HD, até 1080p, sem marca d'água adicionada. Se quiser só o som, use a aba Áudio. Você não faz login no Instagram e não instala nada: tudo funciona no navegador.",
     placeholder: "Cole aqui o link de um vídeo, Reel ou publicação do Instagram",
     features: [
       {
@@ -372,6 +395,14 @@ export const tools: Record<string, ToolCopy> = {
         q: "Por que uma publicação privada não funciona?",
         a: "O baixador vê o Instagram como um visitante sem login. Conteúdo privado ou só para seguidores fica fora do alcance.",
       },
+      {
+        q: "Como salvar Reels do Instagram no celular?",
+        a: "Copie o link do Reel em Compartilhar, cole aqui pelo navegador do celular e escolha uma qualidade. No Android ele aparece na galeria. No iPhone vai para o app Arquivos, e de lá você toca em compartilhar e escolhe Salvar Vídeo.",
+      },
+      {
+        q: "Tem extensão para baixar Reels do Instagram?",
+        a: "Tem. A extensão do PasteAndSave para Chrome e Firefox mostra um botão de download nos vídeos enquanto você navega no computador. Ela fica na página Extensão, no menu do site.",
+      },
     ],
   },
   "youtube-video-downloader": {
@@ -391,6 +422,8 @@ export const tools: Record<string, ToolCopy> = {
     ],
     tagline:
       "Salve vídeos e Shorts do YouTube como arquivos MP4. Todas as qualidades disponíveis aparecem na lista para você escolher o tamanho que quiser.",
+    answer:
+      "Cole aqui o link de um vídeo ou Short do YouTube e escolha uma qualidade na lista: ele é salvo em MP4 com som, em HD quando o vídeo tem. Para ficar só com o áudio, abra a aba Áudio e escolha MP3. Funciona no navegador, sem programa e sem cadastro.",
     placeholder: "Cole aqui o link de um vídeo ou Short do YouTube",
     features: [
       {
@@ -445,6 +478,10 @@ export const tools: Record<string, ToolCopy> = {
       {
         q: "Baixar vídeos do YouTube é permitido?",
         a: "Baixe apenas o que você tem direito de baixar: seus próprios vídeos, material com licença Creative Commons e vídeos cujo dono deu permissão. O que você faz com a ferramenta é responsabilidade sua.",
+      },
+      {
+        q: "Como baixar Shorts do YouTube no Samsung?",
+        a: "Igual em qualquer Android: copie o link do Short em Compartilhar, cole aqui no navegador e escolha a qualidade. O vídeo vai para a pasta de downloads e aparece no app Galeria em alguns segundos.",
       },
     ],
   },

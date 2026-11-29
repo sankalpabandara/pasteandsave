@@ -25,9 +25,8 @@ export type ToolPage = {
    * quotes whichever page answers the question plainly and early. Every word
    * here has to be true of what the tool actually does, because a claim that
    * is repeated by an assistant and then not met is worse than no mention.
-   * English only for now: the translated pages fall back to the English copy
-   * for anything they do not carry, and half a page in two languages reads
-   * worse than a page without this.
+   * Translated pages carry their own answer in src/i18n (ToolCopy.answer), or
+   * show none: they never borrow this English one.
    */
   answer?: string;
   placeholder: string;

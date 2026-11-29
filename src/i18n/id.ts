@@ -5,7 +5,7 @@ export const dict: Dict = {
   meta: {
     homeTitle: "Download Video Gratis Online: MP4 dan MP3 dari Link Apa Saja",
     homeDescription:
-      "Tempel link dan simpan video atau audio dari TikTok, Instagram, Facebook, X dan lebih dari 1000 situs. MP4 HD dan MP3 gratis, tanpa daftar dan tanpa install.",
+      "Download video TikTok, Instagram, Facebook, YouTube dan lebih dari 1000 situs langsung di HP, tanpa aplikasi dan tanpa login. Simpan MP4 HD atau MP3 gratis.",
     ogTitle: "{site}: download video gratis online",
     ogDescription:
       "Tempel link dan simpan video atau audio dari TikTok, Instagram, Facebook, X dan lebih dari 1000 situs. Gratis, HD, tanpa daftar.",
@@ -32,12 +32,12 @@ export const dict: Dict = {
   home: {
     h1Line1: "Download Video",
     h1Line2: "Gratis dan Online",
-    lead: "Tempel link video dari TikTok, Instagram, Facebook, YouTube, X atau salah satu dari lebih dari 1000 situs lain, lalu download sebagai MP4 atau MP3. Gratis, kualitas HD, tanpa daftar dan tanpa perlu install aplikasi.",
+    lead: "Tempel link video dari TikTok, Instagram, Facebook, YouTube, X atau salah satu dari lebih dari 1000 situs lain, lalu download sebagai MP4 atau MP3. Gratis, kualitas HD, tanpa aplikasi dan tanpa login. Cukup lewat browser di HP kamu.",
     aboutHeading: "Download video dari link, dari media sosial mana saja",
     about1:
-      "{site} adalah pengunduh video online gratis yang bisa dipakai di lebih dari 1000 situs. Tempel link publik dari TikTok, Instagram, Facebook, YouTube, X, Pinterest, Reddit, LinkedIn, Threads, Vimeo, SoundCloud atau platform yang lebih kecil. Situsnya dikenali otomatis, jadi tidak ada menu yang perlu dipilih. Semua kualitas yang tersedia muncul dalam daftar, dari file SD kecil sampai Full HD dan, kalau sumbernya menyediakan, 4K. File tersimpan sebagai MP4 biasa yang bisa diputar di perangkat apa pun, tanpa perlu aplikasi lain.",
+      "{site} adalah pengunduh video online gratis yang bisa dipakai di lebih dari 1000 situs. Tempel link publik dari TikTok, Instagram, Facebook, YouTube, X, Pinterest, Reddit, LinkedIn, Vimeo, SoundCloud atau platform yang lebih kecil. Situsnya dikenali otomatis, jadi tidak ada menu yang perlu dipilih. Semua kualitas yang tersedia muncul dalam daftar, dari file SD kecil sampai Full HD dan, kalau sumbernya menyediakan, 4K. File tersimpan sebagai MP4 biasa yang bisa diputar di perangkat apa pun, tanpa perlu aplikasi lain.",
     about2Before:
-      "Kalau kamu hanya butuh audionya, setiap halaman di sini juga bisa dipakai untuk download MP3. Satu tombol mengubah video menjadi MP3 dengan kualitas terbaik dari sumbernya, sampai 320 kbps. Orang memakainya untuk menyimpan sound TikTok, musik YouTube, podcast dan rekaman suara dari Reels. Ada juga ",
+      "Kalau kamu hanya butuh audionya, setiap halaman di sini juga bisa dipakai untuk download MP3. Buka tab Audio lalu pilih MP3, dari 64 sampai 320 kbps, atau M4A untuk menyimpan suara aslinya. Orang memakainya untuk menyimpan sound TikTok, musik YouTube, podcast dan rekaman suara dari Reels. Ada juga ",
     about2Link: "konverter video ke MP3",
     about2After: " untuk langsung mengubah link menjadi audio.",
     about3Before:
@@ -95,6 +95,14 @@ export const dict: Dict = {
       {
         q: "Bisakah link video langsung diubah ke MP3?",
         a: "Bisa. Setelah menempel link, buka tab Audio dan jangan pilih kualitas video. Hanya trek audionya yang didownload.",
+      },
+      {
+        q: "Bagaimana cara download video tanpa aplikasi?",
+        a: "Buka halaman ini di browser HP kamu, tempel link videonya lalu tekan Download. Semuanya berjalan di browser, jadi tidak ada aplikasi yang perlu diinstall dan memori HP tetap lega.",
+      },
+      {
+        q: "Bagaimana cara menyimpan video ke galeri?",
+        a: "Di Android, video masuk ke folder Download dan muncul di galeri beberapa detik kemudian. Di iPhone, Safari menyimpannya di aplikasi File: buka videonya, ketuk tombol bagikan lalu pilih Simpan Video supaya masuk ke Foto.",
       },
     ],
   },
@@ -205,7 +213,8 @@ export const toolNames: Record<string, ToolName> = {
   "pinterest-video-downloader": { navLabel: "Pinterest", h1: "Download Video Pinterest" },
   "reddit-video-downloader": { navLabel: "Reddit", h1: "Download Video Reddit" },
   "linkedin-video-downloader": { navLabel: "LinkedIn", h1: "Download Video LinkedIn" },
-  "threads-video-downloader": { navLabel: "Threads", h1: "Download Video Threads" },
+  "youtube-shorts-downloader": { navLabel: "YouTube Shorts", h1: "Download Shorts YouTube" },
+  "tiktok-mp3-downloader": { navLabel: "TikTok MP3", h1: "Download MP3 TikTok" },
   "vimeo-video-downloader": { navLabel: "Vimeo", h1: "Download Video Vimeo" },
   "dailymotion-video-downloader": { navLabel: "Dailymotion", h1: "Download Video Dailymotion" },
   "soundcloud-mp3-downloader": { navLabel: "SoundCloud", h1: "Download MP3 SoundCloud" },
@@ -227,9 +236,13 @@ export const tools: Record<string, ToolCopy> = {
       "download lagu tiktok",
       "download tiktok hd",
       "unduh video tiktok",
+      "download tiktok tanpa aplikasi",
+      "download video tiktok teman",
     ],
     tagline:
       "Simpan video TikTok publik apa pun dalam HD tanpa watermark di filenya. Berjalan di browser dan kamu tidak perlu login.",
+    answer:
+      "Tempel link video TikTok di sini dan videonya tersimpan sebagai MP4 biasa, tanpa watermark. Kalau hanya butuh suaranya, buka tab Audio lalu pilih MP3. Semuanya lewat browser di HP atau komputer, tanpa aplikasi dan tanpa login.",
     placeholder: "Tempel link video TikTok di sini",
     features: [
       {
@@ -286,6 +299,18 @@ export const tools: Record<string, ToolCopy> = {
         q: "Apakah saya perlu install aplikasi atau ekstensi?",
         a: "Tidak. Seluruh alat ini berjalan di dalam browser, di perangkat apa pun.",
       },
+      {
+        q: "Bisakah download video TikTok teman?",
+        a: "Bisa, selama akunnya publik. Salin link videonya lewat Bagikan, tempel di sini lalu pilih MP4. Kalau akun temanmu privat, videonya tidak bisa dijangkau.",
+      },
+      {
+        q: "Bisakah video TikTok disimpan untuk status WhatsApp?",
+        a: "Bisa. Download videonya di sini sebagai MP4, cari di galeri, lalu unggah sebagai status dari tab Pembaruan di WhatsApp. Kalau videonya panjang, WhatsApp membiarkanmu memilih bagian yang mau diunggah.",
+      },
+      {
+        q: "Apakah bisa dipakai dengan TikTok Lite?",
+        a: "Bisa. Salin link dari TikTok Lite lewat Bagikan, lalu tempel di sini lewat browser. Karena tidak ada aplikasi tambahan yang perlu diinstall, cara ini cocok untuk HP dengan memori kecil.",
+      },
     ],
   },
   "instagram-video-downloader": {
@@ -305,6 +330,8 @@ export const tools: Record<string, ToolCopy> = {
     ],
     tagline:
       "Simpan video, Reels, story dan foto Instagram dalam HD. Kamu tidak pernah login dan tidak ada yang perlu diinstall.",
+    answer:
+      "Tempel link Reel, video atau postingan Instagram di sini dan filenya tersimpan dalam HD, sampai 1080p, tanpa watermark tambahan. Kalau hanya butuh suaranya, pakai tab Audio. Kamu tidak perlu login Instagram dan tidak perlu install apa pun, cukup lewat browser.",
     placeholder: "Tempel link video, Reel atau postingan Instagram di sini",
     features: [
       {
@@ -371,6 +398,10 @@ export const tools: Record<string, ToolCopy> = {
         q: "Kenapa postingan privat gagal?",
         a: "Pengunduh ini melihat Instagram seperti pengunjung yang tidak login. Konten privat atau khusus pengikut memang tidak bisa dijangkau.",
       },
+      {
+        q: "Bagaimana cara menyimpan video Instagram sebagai MP4?",
+        a: "Tidak perlu diubah. Saat kamu memilih kualitas video di sini, Reel atau video Instagram langsung tersimpan sebagai file MP4 biasa yang bisa diputar di HP mana pun.",
+      },
     ],
   },
   "youtube-video-downloader": {
@@ -390,6 +421,8 @@ export const tools: Record<string, ToolCopy> = {
     ],
     tagline:
       "Simpan video dan Shorts YouTube sebagai file MP4. Semua kualitas yang tersedia ditampilkan supaya kamu bisa memilih ukuran yang diinginkan.",
+    answer:
+      "Tempel link video atau Shorts YouTube di sini lalu pilih kualitas dari daftar: videonya tersimpan sebagai MP4 dengan suara, dalam HD kalau videonya memang HD. Untuk audionya saja, buka tab Audio lalu pilih MP3. Semuanya lewat browser, tanpa aplikasi dan tanpa daftar.",
     placeholder: "Tempel link video atau Shorts YouTube di sini",
     features: [
       {
@@ -444,6 +477,10 @@ export const tools: Record<string, ToolCopy> = {
       {
         q: "Apakah download video YouTube diperbolehkan?",
         a: "Download hanya yang berhak kamu download: unggahanmu sendiri, materi Creative Commons, dan video yang pemiliknya memberi izin. Apa yang kamu lakukan dengan alat ini adalah tanggung jawabmu.",
+      },
+      {
+        q: "Bisakah download musik YouTube no copyright sebagai MP3?",
+        a: "Bisa. Tempel link videonya, buka tab Audio lalu pilih MP3. Tetap baca keterangan videonya, karena banyak lagu berlabel no copyright tetap meminta kredit atau hanya boleh dipakai dengan syarat tertentu.",
       },
     ],
   },

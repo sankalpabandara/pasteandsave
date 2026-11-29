@@ -42,9 +42,9 @@ export const dict = {
     lead: "Paste a video link from TikTok, Instagram, Facebook, YouTube, X or any of 1,000+ other sites and download it as MP4 or MP3. Free, in HD, with no signup and no software to install.",
     aboutHeading: "Download video from a link, from any social media site",
     about1:
-      "{site} is a free online video downloader that works with more than 1,000 websites. Paste a public link from TikTok, Instagram, Facebook, YouTube, X, Pinterest, Reddit, LinkedIn, Threads, Vimeo, SoundCloud or one of the smaller platforms. The site is detected for you, so there is no menu to pick from. Every available quality shows up in a list, from small SD files up to full HD and, where the source offers it, 4K. Files save as normal MP4s that play on any device, no separate MP4 downloader software needed.",
+      "{site} is a free online video downloader that works with more than 1,000 websites. Paste a public link from TikTok, Instagram, Facebook, YouTube, X, Pinterest, Reddit, LinkedIn, Vimeo, SoundCloud or one of the smaller platforms. The site is detected for you, so there is no menu to pick from. Every available quality shows up in a list, from small SD files up to full HD and, where the source offers it, 4K. Files save as normal MP4s that play on any device, no separate MP4 downloader software needed.",
     about2Before:
-      "If you only need the audio, each page here doubles as an MP3 downloader. One button converts the video to MP3, encoded at the best bitrate the source offers, up to 320kbps. People use this to save TikTok sounds, YouTube music, podcasts and voice clips from Reels. There is also a dedicated ",
+      "If you only need the audio, each page here doubles as an MP3 downloader. Open the Audio tab and pick MP3, from 64 up to 320kbps, or M4A to keep the original sound. People use this to save TikTok sounds, YouTube music, podcasts and voice clips from Reels. There is also a dedicated ",
     about2Link: "video to MP3 converter",
     about2After: " for pasting a link straight to audio.",
     about3Before:
@@ -219,6 +219,12 @@ export type ToolCopy = {
   steps: { title: string; body: string }[];
   deviceNote: string;
   faqs: { q: string; a: string }[];
+  /**
+   * The plain answer under the paste box, written in this language. Left out,
+   * the page shows no answer at all rather than the English one: half a page
+   * in two languages reads worse than a page without it.
+   */
+  answer?: string;
 };
 
 /** Every platform's short name and heading, for links to pages not yet translated. */

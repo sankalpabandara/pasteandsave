@@ -46,11 +46,15 @@ Google Keyword Planner, Semrush or Ahrefs (all were blocked or need sign in when
    YouTube to MP4 (29 removals), YouTube MP3 (12), YouTube Shorts (3). Other platforms
    had 0 to 2. Ranking for YouTube converter terms is costly and legally exposed; effort
    spent on Pinterest, Facebook, TikTok, Reddit and X pays back better.
-8. **Every language wants the same six things, and they are what we already are.**
+8. **Every language wants the same six things, and five of them are what we already are.**
    Across all ten languages people add: no app or program, no watermark, no login, no
-   ads, straight to the phone's gallery, and any site by link. Those are PasteAndSave's
-   real strengths, so each language's pages should say them in that language's own
-   words (table in **Searches in other languages**). On top of that:
+   ads, straight to the phone's gallery, and any site by link. All but one are
+   PasteAndSave's real strengths, so each language's pages should say those in that
+   language's own words (table in **Searches in other languages**). **"No ads" is not
+   true of the site:** pages carry Adsterra banners, and a popunder can open on the click
+   on Save when it is switched on in the admin. Never claim "no ads" or "no pop ups" in
+   any language; the honest claim is that the downloaded file itself is clean, with
+   nothing added to it. On top of that:
    * **Indonesia:** "tanpa aplikasi", "tanpa watermark", "tanpa login", the "Lite" apps,
      "WhatsApp", "teman" (a friend's video), "download video twitter error".
    * **Brazil:** "extensão" (extension) for Facebook and Reels, "sem anúncios" (no ads),
@@ -191,6 +195,9 @@ the phrases to build each language's pages and posts around:
 | No ads | ad free | | **sem anúncios** | | werbefrei (DE, in a top title) |
 | Straight to the phone's gallery | to gallery | en el celular | **na galeria, no celular, no Samsung** | | إلى الاستديو (AR), về điện thoại (VI) |
 | Any site, by link | download video from any website | | | | с любого сайта, по ссылке (RU), من أي موقع (AR) |
+
+**Do not use the "No ads" row in our copy.** The site shows ads, so that wish can't be
+promised. It is listed only because people search for it.
 
 Also in many languages: **extension** (Portuguese twice, Russian, English), **MP3** and
 **ringtone** (English, Hindi), **private** posts (Spanish, Portuguese, Indonesian, Turkish,
@@ -333,11 +340,12 @@ Checked against `src/content/supported-sites.ts` (built from yt-dlp 2026.11.23):
 7. **Browser extension guide**, once the Chrome listing with YouTube is approved.
 8. Small updates: Google Takeout in the YouTube guide; link the Shorts guide from it;
    one line in the safety post that Google itself now warns about pop ups.
-9. **Localized copy, every language:** lead each downloader page with the six wishes in
-   that language's words. Indonesian: "tanpa aplikasi, tanpa watermark, tanpa login",
-   and mention Lite apps and WhatsApp. Portuguese: "sem anúncios", "na galeria", and point
-   Facebook and Reels pages to the extension ("extensão"). Spanish: "en el celular sin
-   aplicaciones", "en español".
+9. **Localized copy, every language (DONE 2026-11-29):** lead each page with the five
+   wishes that are true, in that language's words. Indonesian: "tanpa aplikasi, tanpa
+   watermark, tanpa login", Lite apps, WhatsApp, a friend's video. Portuguese: "na
+   galeria", "no celular", Samsung, and the extension ("extensão") for Reels. Spanish:
+   "en el celular sin aplicaciones", "en la galería", YouTube Studio and Google Takeout.
+   No "no ads" or "sem anúncios" anywhere: the site shows ads.
 10. **Next language:** check Keyword Planner volumes for Vietnamese, Arabic, Turkish,
     French and German before translating. Vietnamese and German look the easiest to
     enter with guides.

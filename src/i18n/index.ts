@@ -37,5 +37,7 @@ export function localizedTool(slug: string, locale: Locale): ToolPage | undefine
   const base = getToolPage(slug);
   if (!base || locale === "en") return base;
   const copy = LANGUAGES[locale]?.tools[slug];
-  return copy ? { ...base, ...copy, badge: base.badge } : base;
+  // The answer is taken from the translation only, never inherited from the
+  // English page, so a translated page never shows an English paragraph.
+  return copy ? { ...base, ...copy, badge: base.badge, answer: copy.answer } : base;
 }

@@ -5,7 +5,7 @@ export const dict: Dict = {
   meta: {
     homeTitle: "Descargador de videos gratis: MP4 y MP3 desde cualquier enlace",
     homeDescription:
-      "Pega un enlace y guarda video o audio de TikTok, Instagram, Facebook, X y más de 1000 sitios. MP4 en HD y MP3 gratis, sin registro y sin instalar nada.",
+      "Descarga videos de TikTok, Instagram, Facebook, YouTube y más de 1000 sitios desde tu celular, sin aplicaciones y sin registro. MP4 en HD y MP3 gratis.",
     ogTitle: "{site}: descargador de videos gratis online",
     ogDescription:
       "Pega un enlace y guarda video o audio de TikTok, Instagram, Facebook, X y más de 1000 sitios. Gratis, en HD y sin registro.",
@@ -32,12 +32,12 @@ export const dict: Dict = {
   home: {
     h1Line1: "Descargador de videos",
     h1Line2: "gratis y online",
-    lead: "Pega el enlace de un video de TikTok, Instagram, Facebook, YouTube, X o de cualquiera de los más de 1000 sitios compatibles y descárgalo en MP4 o MP3. Gratis, en HD, sin registro y sin instalar ningún programa.",
+    lead: "Pega el enlace de un video de TikTok, Instagram, Facebook, YouTube, X o de cualquiera de los más de 1000 sitios compatibles y descárgalo en MP4 o MP3. Gratis, en HD y sin registro. Funciona en el navegador de tu celular, sin aplicaciones.",
     aboutHeading: "Descarga videos desde un enlace, de cualquier red social",
     about1:
-      "{site} es un descargador de videos online y gratuito que funciona con más de 1000 sitios web. Pega un enlace público de TikTok, Instagram, Facebook, YouTube, X, Pinterest, Reddit, LinkedIn, Threads, Vimeo, SoundCloud o de una plataforma más pequeña. El sitio se detecta solo, así que no hay ningún menú para elegir. Todas las calidades disponibles aparecen en una lista, desde archivos SD pequeños hasta Full HD y, cuando el original lo ofrece, 4K. Los archivos se guardan como MP4 normales que se reproducen en cualquier dispositivo, sin necesidad de otro programa.",
+      "{site} es un descargador de videos online y gratuito que funciona con más de 1000 sitios web. Pega un enlace público de TikTok, Instagram, Facebook, YouTube, X, Pinterest, Reddit, LinkedIn, Vimeo, SoundCloud o de una plataforma más pequeña. El sitio se detecta solo, así que no hay ningún menú para elegir. Todas las calidades disponibles aparecen en una lista, desde archivos SD pequeños hasta Full HD y, cuando el original lo ofrece, 4K. Los archivos se guardan como MP4 normales que se reproducen en cualquier dispositivo, sin necesidad de otro programa.",
     about2Before:
-      "Si solo necesitas el audio, cada página de aquí también sirve para descargar MP3. Un botón convierte el video a MP3 con la mejor calidad que ofrece el original, hasta 320 kbps. La gente lo usa para guardar sonidos de TikTok, música de YouTube, podcasts y notas de voz de Reels. También hay un ",
+      "Si solo necesitas el audio, cada página de aquí también sirve para descargar MP3. Abre la pestaña Audio y elige MP3, de 64 a 320 kbps, o M4A para conservar el sonido original. La gente lo usa para guardar sonidos de TikTok, música de YouTube, podcasts y notas de voz de Reels. También hay un ",
     about2Link: "convertidor de video a MP3",
     about2After: " para pasar directamente de un enlace al audio.",
     about3Before:
@@ -95,6 +95,14 @@ export const dict: Dict = {
       {
         q: "¿Puedo convertir un enlace de video directamente a MP3?",
         a: "Sí. Después de pegar el enlace, abre la pestaña Audio en lugar de elegir una calidad de video. Solo se descarga la pista de audio.",
+      },
+      {
+        q: "¿Cómo descargo videos en el celular sin aplicaciones?",
+        a: "Abre esta página en el navegador de tu celular, pega el enlace y pulsa Descargar. Todo funciona en el navegador, así que no tienes que instalar ninguna app ni hacerle espacio.",
+      },
+      {
+        q: "¿Cómo guardo el video en la galería?",
+        a: "En Android, el video se guarda en la carpeta de descargas y aparece en tu galería a los pocos segundos. En iPhone, Safari lo guarda en la app Archivos: ábrelo, toca el botón de compartir y elige Guardar video para pasarlo a Fotos.",
       },
     ],
   },
@@ -205,7 +213,8 @@ export const toolNames: Record<string, ToolName> = {
   "pinterest-video-downloader": { navLabel: "Pinterest", h1: "Descargador de videos de Pinterest" },
   "reddit-video-downloader": { navLabel: "Reddit", h1: "Descargador de videos de Reddit" },
   "linkedin-video-downloader": { navLabel: "LinkedIn", h1: "Descargador de videos de LinkedIn" },
-  "threads-video-downloader": { navLabel: "Threads", h1: "Descargador de videos de Threads" },
+  "youtube-shorts-downloader": { navLabel: "YouTube Shorts", h1: "Descargador de Shorts de YouTube" },
+  "tiktok-mp3-downloader": { navLabel: "TikTok MP3", h1: "Descargador de MP3 de TikTok" },
   "vimeo-video-downloader": { navLabel: "Vimeo", h1: "Descargador de videos de Vimeo" },
   "dailymotion-video-downloader": { navLabel: "Dailymotion", h1: "Descargador de videos de Dailymotion" },
   "soundcloud-mp3-downloader": { navLabel: "SoundCloud", h1: "Descargador de MP3 de SoundCloud" },
@@ -217,7 +226,7 @@ export const tools: Record<string, ToolCopy> = {
     h1: "Descargador de videos de TikTok",
     title: "Descargador de TikTok: guarda videos sin marca de agua",
     description:
-      "Descargador de videos de TikTok gratis y sin marca de agua. Pega un enlace y guarda videos en MP4 HD o pasa TikTok a MP3. Sin registro y sin instalar apps.",
+      "Descargador de videos de TikTok gratis y sin marca de agua. Pega un enlace y guarda videos en MP4 HD o pasa TikTok a MP3. Sin registro y sin aplicaciones.",
     keywords: [
       "descargar video de tiktok",
       "descargador de tiktok",
@@ -227,9 +236,13 @@ export const tools: Record<string, ToolCopy> = {
       "tiktok a mp3",
       "descargar audio de tiktok",
       "descargar tiktok en hd",
+      "quitar marca de agua de tiktok",
+      "descargar tiktok sin aplicaciones",
     ],
     tagline:
       "Guarda cualquier video público de TikTok en HD, sin marca de agua en el archivo. Funciona en tu navegador y nunca tienes que iniciar sesión.",
+    answer:
+      "Pega aquí el enlace de un video de TikTok y se guarda como un MP4 normal, sin marca de agua. Si solo quieres el sonido, abre la pestaña Audio y elige MP3. Funciona en el navegador de tu celular o tu computadora, sin aplicaciones y sin crear una cuenta.",
     placeholder: "Pega aquí el enlace de un video de TikTok",
     features: [
       {
@@ -289,6 +302,14 @@ export const tools: Record<string, ToolCopy> = {
         q: "¿Tengo que instalar una app o una extensión?",
         a: "No. Toda la herramienta funciona dentro de tu navegador, en cualquier dispositivo.",
       },
+      {
+        q: "¿Cómo quito la marca de agua de TikTok sin aplicaciones?",
+        a: "No hace falta quitarla. Pega aquí el enlace del video y descargas el archivo sin la marca de agua que TikTok pone cuando guardas desde la app. Todo pasa en el navegador, sin instalar nada.",
+      },
+      {
+        q: "¿Puedo subir un TikTok a mi estado de WhatsApp?",
+        a: "Sí. Descárgalo aquí en MP4, búscalo en tu galería y súbelo como estado desde la pestaña Novedades de WhatsApp. Si el video es largo, WhatsApp te deja elegir qué parte publicar.",
+      },
     ],
   },
   "instagram-video-downloader": {
@@ -308,6 +329,8 @@ export const tools: Record<string, ToolCopy> = {
     ],
     tagline:
       "Guarda videos, Reels, historias y fotos de Instagram en HD. Nunca inicias sesión y no hay nada que instalar.",
+    answer:
+      "Pega aquí el enlace de un Reel, video o publicación de Instagram y se guarda en HD, hasta 1080p, sin marcas añadidas. Si solo quieres el sonido, usa la pestaña Audio. No inicias sesión en Instagram ni instalas nada: todo funciona en el navegador.",
     placeholder: "Pega aquí el enlace de un video, Reel o publicación de Instagram",
     features: [
       {
@@ -374,6 +397,10 @@ export const tools: Record<string, ToolCopy> = {
         q: "¿Por qué falla una publicación privada?",
         a: "El descargador ve Instagram como un visitante sin sesión iniciada. El contenido privado o solo para seguidores queda fuera de su alcance.",
       },
+      {
+        q: "¿Cómo guardo un Reel en la galería del celular?",
+        a: "Copia el enlace del Reel con Compartir, pégalo aquí desde el navegador del celular y elige una calidad. En Android aparece en la galería. En iPhone llega a la app Archivos, y desde ahí tocas compartir y eliges Guardar video.",
+      },
     ],
   },
   "youtube-video-downloader": {
@@ -393,6 +420,8 @@ export const tools: Record<string, ToolCopy> = {
     ],
     tagline:
       "Guarda videos y Shorts de YouTube como archivos MP4. Aparecen todas las calidades disponibles para que elijas el tamaño que quieras.",
+    answer:
+      "Pega aquí el enlace de un video o Short de YouTube y elige una calidad de la lista: se guarda como MP4 con su sonido, en HD cuando el video lo tiene. Para quedarte solo con el audio, abre la pestaña Audio y elige MP3. Funciona en el navegador, sin programas y sin registro.",
     placeholder: "Pega aquí el enlace de un video o Short de YouTube",
     features: [
       {
@@ -450,6 +479,10 @@ export const tools: Record<string, ToolCopy> = {
       {
         q: "¿Está permitido descargar videos de YouTube?",
         a: "Descarga solo lo que tengas derecho a descargar: tus propios videos, material con licencia Creative Commons y videos cuyo dueño te dio permiso. Lo que hagas con la herramienta es tu responsabilidad.",
+      },
+      {
+        q: "¿Cómo descargo mis propios videos de YouTube?",
+        a: "Si el video es tuyo, YouTube Studio te deja descargarlo: abre Contenido, toca los tres puntos junto al video y elige Descargar. Para bajar todo tu canal de una vez, usa Google Takeout.",
       },
     ],
   },
