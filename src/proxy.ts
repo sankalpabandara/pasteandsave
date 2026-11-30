@@ -165,6 +165,11 @@ export function proxy(request: NextRequest) {
   // frame any https address. Images already may; scripts still need a nonce.
   const anyHttps = isAdFrame || pageEval;
   const adConnect = anyHttps ? " https:" : adHosts;
+  // The Social Bar and the native widget style their ads with Roboto from
+  // Google Fonts. Blocked, the ad falls back to a plain font and every view
+  // logs a policy error. A stylesheet or a font cannot run code.
+  const adStyle = anyHttps ? " https://fonts.googleapis.com" : "";
+  const adFont = anyHttps ? " https://fonts.gstatic.com" : "";
 
   const csp = [
     "default-src 'self'",
@@ -174,9 +179,9 @@ export function proxy(request: NextRequest) {
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://www.googletagmanager.com${adHosts}${adEval}${devEval}`,
     // Styles stay permissive. Tailwind and the theme both set style
     // attributes, and an injected stylesheet cannot execute anything.
-    "style-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline'" + adStyle,
     "img-src 'self' data: https:",
-    "font-src 'self' data:",
+    "font-src 'self' data:" + adFont,
     "connect-src 'self' https://www.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com" +
       adConnect,
     // Banners and native ads live in /ads/frame ('self'); the network frames
