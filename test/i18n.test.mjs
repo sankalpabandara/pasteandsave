@@ -10,6 +10,10 @@ import * as es from "../src/i18n/es.ts";
 import * as pt from "../src/i18n/pt.ts";
 import * as id from "../src/i18n/id.ts";
 import { TOOL_PAGES } from "../src/lib/seo-pages.ts";
+import { DEFAULT_LOCALE, LOCALES } from "../src/lib/i18n.ts";
+import nextConfig from "../next.config.ts";
+import fs from "node:fs";
+import path from "node:path";
 
 const LANGUAGES = { es, pt, id };
 // The platform pages that exist in every language (TRANSLATED_PATHS in src/lib/i18n.ts).
@@ -82,6 +86,23 @@ test("each translated platform page answers its question in its own language", (
     const d = m.dict.meta.homeDescription.length;
     assert.ok(d >= 110 && d <= 165, `${lang} home description ${d}`);
   }
+});
+
+test("every language prefix is mapped by next.config, for every language there is", async () => {
+  // A rewrite from proxy.ts left the site English in production (Next fetched
+  // it from itself and the language was lost), so the mapping lives here.
+  const { beforeFiles } = await nextConfig.rewrites();
+  const prefixed = LOCALES.filter((l) => l !== DEFAULT_LOCALE).join("|");
+  const home = beforeFiles.find((r) => r.source === `/:locale(${prefixed})`);
+  const pages = beforeFiles.find((r) => r.source === `/:locale(${prefixed})/:path*`);
+  assert.equal(home?.destination, "/", `no rewrite for /:locale(${prefixed})`);
+  assert.equal(pages?.destination, "/:path*", `no rewrite for /:locale(${prefixed})/:path*`);
+});
+
+test("the proxy never rewrites, it only sets the language", () => {
+  const src = fs.readFileSync(path.join(process.cwd(), "src", "proxy.ts"), "utf8");
+  assert.doesNotMatch(src, /NextResponse\.rewrite\(/);
+  assert.match(src, /headers\.set\("x-locale"/);
 });
 
 test("every platform page has a name in every language", () => {

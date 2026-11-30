@@ -1,5 +1,13 @@
 import type { NextConfig } from "next";
 
+/**
+ * Every language that lives under its own prefix: LOCALES in src/lib/i18n.ts
+ * without English. Written out rather than imported, because the tests load
+ * this file in plain Node, which cannot resolve an extensionless import;
+ * test/i18n.test.mjs fails if the two lists ever differ.
+ */
+const PREFIXED_LOCALES = "es|pt|id";
+
 const isProd = process.env.NODE_ENV === "production";
 
 // Security headers applied to every response. The strict Content-Security
@@ -73,6 +81,18 @@ const nextConfig: NextConfig = {
     return {
       beforeFiles: [
         { source: "/:key([a-fA-F0-9-]{8,64}).txt", destination: "/indexnow/:key" },
+        // /es/tiktok-video-downloader is served by /tiktok-video-downloader.
+        // proxy.ts has already read the prefix and set x-locale; it runs
+        // before these rewrites, and these are internal by construction.
+        //
+        // The proxy used to do this rewrite itself, and in production it never
+        // stayed internal: Next writes 127.0.0.1 as "localhost" in the proxy's
+        // URL but compares against the 127.0.0.1 the server was started on
+        // (-H 127.0.0.1), so it fetched the page from itself over HTTP. That
+        // second request had no prefix, the proxy set x-locale to en, and
+        // every /es, /pt and /id page was English on the live site.
+        { source: `/:locale(${PREFIXED_LOCALES})`, destination: "/" },
+        { source: `/:locale(${PREFIXED_LOCALES})/:path*`, destination: "/:path*" },
       ],
       afterFiles: [],
       fallback: [],

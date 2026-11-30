@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import type { NextURL } from "next/dist/server/web/next-url";
 import { adPolicy } from "@/lib/ad-policy";
 import { countryOf } from "@/lib/geoip";
 import { clientIp } from "@/lib/rate-limit";
@@ -64,39 +63,6 @@ function wantedLocale(request: NextRequest): { locale: Locale; remember: boolean
   const testCountry = isDev ? request.cookies.get("test-country")?.value : undefined;
   const country = testCountry ?? countryOf(clientIp(request));
   return { locale: pickLocale(country, request.headers.get("accept-language")), remember: true };
-}
-
-/**
- * Where a language prefixed address is really served from: the same address
- * without the prefix.
- *
- * Built by cloning the request's own URL rather than from request.url. Behind
- * nginx the two disagree: the proxy forwards over http and says so with
- * X-Forwarded-Proto, so request.url is the http one while Next works in
- * https. A rewrite whose target does not match the origin Next thinks it is
- * on is treated as a different site, and Next tries to proxy the request out
- * to it instead of serving it. That failed with "Cannot find module
- * next/dist/compiled/httpxy" and every /es, /pt and /id address answered 500,
- * while the same addresses were fine when asked for directly on the port.
- * Cloning keeps the origin Next is already using, so it stays an internal
- * rewrite.
- */
-function localeTarget(request: NextRequest, url: NextURL, rest: string): NextURL {
-  const target = url.clone();
-  target.pathname = rest;
-  // Behind nginx the application itself speaks plain http, and nginx says the
-  // visitor arrived over https with X-Forwarded-Proto. Next believes the
-  // header, so the address it builds is https with the internal host:
-  // https://localhost:4100. That is not the origin the server is listening
-  // on, so Next decided the rewrite pointed at another site and tried to
-  // proxy it, opening a TLS connection to a port that speaks none, which
-  // failed with "write EPROTO ... wrong version number" and answered 500 for
-  // every /es, /pt and /id address.
-  //
-  // Putting the target back on the protocol the server actually speaks makes
-  // the origins match again, so the rewrite is served from inside.
-  if (request.headers.get("x-forwarded-proto")) target.protocol = "http:";
-  return target;
 }
 
 export function proxy(request: NextRequest) {
@@ -204,10 +170,12 @@ export function proxy(request: NextRequest) {
   headers.set("x-locale", prefixed ?? DEFAULT_LOCALE);
 
   // /es/tiktok-video-downloader is served by the same page as
-  // /tiktok-video-downloader, which reads the language from x-locale.
-  const response = prefixed
-    ? NextResponse.rewrite(localeTarget(request, url, rest), { request: { headers } })
-    : NextResponse.next({ request: { headers } });
+  // /tiktok-video-downloader, which reads the language from x-locale. The
+  // address itself is mapped by a beforeFiles rewrite in next.config, not
+  // here: a rewrite from the proxy is an absolute URL, and in production
+  // Next judged it to be another site and fetched it over HTTP, losing the
+  // language on the way (see next.config.ts).
+  const response = NextResponse.next({ request: { headers } });
   response.headers.set("Content-Security-Policy", csp);
   return response;
 }
