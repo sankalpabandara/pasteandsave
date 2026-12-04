@@ -14,6 +14,7 @@ import {
   AUDIO_STICKER_HERO,
   AUDIO_STICKER_META,
   AUDIO_STICKER_PATH,
+  AUDIO_STICKER_QUICK_STEPS,
   AUDIO_STICKER_SOURCES,
   AUDIO_STICKER_STEPS,
 } from "@/content/audio-sticker-guide";
@@ -116,9 +117,21 @@ export default function AudioStickerMakerPage() {
           <div className="mt-8">
             <StickerMaker text={downloaderText("en")} />
           </div>
-          <p className="mx-auto mt-8 max-w-2xl px-4 text-center text-neutral-600 dark:text-neutral-400">
-            {AUDIO_STICKER_HERO.answer}
-          </p>
+          <div className="mx-auto mt-8 max-w-md px-4">
+            <h2 className="text-center text-lg font-semibold text-neutral-900 dark:text-white">
+              Make a WhatsApp audio sticker in {AUDIO_STICKER_QUICK_STEPS.length} steps
+            </h2>
+            <ol className="mt-4 space-y-2">
+              {AUDIO_STICKER_QUICK_STEPS.map((step, i) => (
+                <li key={step} className="flex items-baseline gap-3 text-neutral-700 dark:text-neutral-300">
+                  <span className="w-5 shrink-0 text-end font-semibold tabular-nums text-violet-700 dark:text-violet-300">
+                    {i + 1}.
+                  </span>
+                  <span>{step}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
         </section>
 
         <AdSlot slot="toolTop" className="px-4 py-6" label={dict.ads.label} />

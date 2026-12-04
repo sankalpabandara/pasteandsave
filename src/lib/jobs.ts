@@ -40,7 +40,7 @@ import {
   webpArgs,
   type StickerClip,
 } from "./sticker-clip";
-import { readBotStatus, saveStickerCode, withStickerExif } from "./sticker-codes";
+import { readBotStatus, saveStickerCode, takeStickerQuota, withStickerExif } from "./sticker-codes";
 
 /**
  * Sites whose downloads replay the lookup's own links instead of reading the
@@ -81,6 +81,8 @@ export type Job = {
   filename?: string;
   /** The sound sticker maker's code for our WhatsApp group, when the bot is up. */
   sticker?: { code: string; invite: string; expiresAt: number };
+  /** Set instead of sticker when the visitor used today's stickers: when they can make more. */
+  stickerLimitedUntil?: number;
   createdAt: number;
 };
 
@@ -431,11 +433,35 @@ async function makeWhatsAppSticker(
   clipPath: string,
   workDir: string,
   seconds: number,
+  owner: string | undefined,
+  track: (child: ChildProcess | null) => void,
+  label: string,
+): Promise<Pick<Job, "sticker" | "stickerLimitedUntil">> {
+  const status = readBotStatus();
+  if (!status) return {};
+  // Before any work: a visitor over the daily limit gets the MP4 alone.
+  let quota;
+  try {
+    quota = await takeStickerQuota(owner ?? "unknown");
+  } catch (err) {
+    console.error(`[${label}] sticker quota unreadable: ${err instanceof Error ? err.message : "error"}`);
+    return {};
+  }
+  if (!quota.ok) return { stickerLimitedUntil: quota.retryAt };
+  const sticker = await makeStickerFiles(clipPath, workDir, seconds, status.invite, track, label);
+  if (!sticker) await quota.release().catch(() => {});
+  return sticker ? { sticker } : {};
+}
+
+/** The WebP and Opus files, filed under a new code. undefined when anything fails. */
+async function makeStickerFiles(
+  clipPath: string,
+  workDir: string,
+  seconds: number,
+  invite: string,
   track: (child: ChildProcess | null) => void,
   label: string,
 ): Promise<Job["sticker"]> {
-  const status = readBotStatus();
-  if (!status) return undefined;
   try {
     const webpPath = path.join(workDir, "sticker.webp");
     let webp: Buffer | null = null;
@@ -466,7 +492,7 @@ async function makeWhatsAppSticker(
       console.error(`[${label}] sticker store is full, sending the clip without a code`);
       return undefined;
     }
-    return { code: saved.code, invite: status.invite, expiresAt: saved.expiresAt };
+    return { code: saved.code, invite, expiresAt: saved.expiresAt };
   } catch (err) {
     console.error(`[${label}] sticker files failed: ${err instanceof Error ? err.message : "error"}`);
     return undefined;
@@ -506,7 +532,7 @@ export async function startUploadClipJob(opts: {
     const made = await makeClip(input, output, opts.clip, track, `job ${id}`);
     fsp.rm(input, { force: true }).catch(() => {});
     if (made && job.status !== "error") {
-      job.sticker = await makeWhatsAppSticker(output, tmpDir, opts.clip.length, track, `job ${id}`);
+      Object.assign(job, await makeWhatsAppSticker(output, tmpDir, opts.clip.length, opts.owner, track, `job ${id}`));
     }
     clearTimeout(killTimer);
     if (job.status !== "error") {
@@ -944,7 +970,7 @@ export function startJob(opts: StartJobOptions): string {
           const made = await makeClip(filePath, clipPath, opts.clip, track, `job ${id}`);
           if (made && (job.status as JobStatus) !== "error") {
             fsp.rm(filePath, { force: true }).catch(() => {});
-            job.sticker = await makeWhatsAppSticker(clipPath, tmpDir, opts.clip.length, track, `job ${id}`);
+            Object.assign(job, await makeWhatsAppSticker(clipPath, tmpDir, opts.clip.length, opts.owner, track, `job ${id}`));
           }
           // The job's deadline may have stopped it, and said so, while it ran;
           // TypeScript cannot see that happen across the await, hence the cast.

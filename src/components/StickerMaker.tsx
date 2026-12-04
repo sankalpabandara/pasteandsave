@@ -39,7 +39,13 @@ type Stage =
   | { kind: "idle" }
   | { kind: "uploading" | "starting" | "downloading" | "converting"; percent: number }
   | { kind: "error"; message: string }
-  | { kind: "done"; jobId: string; sticker: StickerCode | null };
+  | { kind: "done"; jobId: string; sticker: StickerCode | null; limitedUntil: number | null };
+
+/** "in about 7 hours", for when the daily sticker limit lifts. */
+function hoursUntil(at: number): string {
+  const hours = Math.max(1, Math.ceil((at - Date.now()) / 3_600_000));
+  return hours === 1 ? "in about an hour" : `in about ${hours} hours`;
+}
 
 // What the group expects. Must match STICKER_CODE_PREFIX in sticker-codes.ts
 // (that file reads the disk, so it is not imported into the browser).
@@ -304,7 +310,7 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
     sourceRef.current = events;
     let finished = false;
     events.onmessage = (ev) => {
-      let payload: { status?: string; percent?: number; error?: string; sticker?: unknown };
+      let payload: { status?: string; percent?: number; error?: string; sticker?: unknown; stickerLimitedUntil?: unknown };
       try {
         payload = JSON.parse(ev.data);
       } catch {
@@ -324,7 +330,8 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
         // With a code, the sticker comes from the group, and the MP4 is there
         // to save if they want it. Without one, the MP4 is the result.
         if (!sticker) window.location.href = `/api/jobs/${jobId}/file`;
-        setStage({ kind: "done", jobId, sticker });
+        const limitedUntil = typeof payload.stickerLimitedUntil === "number" ? payload.stickerLimitedUntil : null;
+        setStage({ kind: "done", jobId, sticker, limitedUntil });
         // After the result is in front of them, so the prompt never stands
         // between a visitor and their sticker.
         if (takeReviewTurn(browserStore())) setTimeout(() => setAskReview(true), sticker ? 20_000 : 1500);
@@ -747,8 +754,8 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
               </ol>
               <p className="mt-4 text-xs text-neutral-600 dark:text-neutral-300">
                 Our bot answers in the group with your sticker, sound included, within a few seconds. Tap it and add it
-                to your favourites to keep it. The code works once, for one hour. Stickers are posted in the group, so
-                other members can see them.
+                to your favourites to keep it. The code works once, for one hour, and you can make 5 stickers a day.
+                Stickers are posted in the group, so other members can see them.
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <a
@@ -775,6 +782,12 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
             </div>
           ) : stage.kind === "done" ? (
             <div className="mt-5 rounded-xl bg-violet-50 p-4 text-sm text-neutral-800 dark:bg-violet-900/25 dark:text-neutral-100">
+              {stage.limitedUntil && (
+                <p className="mb-3 rounded-lg bg-white px-3 py-2 dark:bg-neutral-900">
+                  You have made 5 WhatsApp stickers today, the daily limit. You can make more {hoursUntil(stage.limitedUntil)}.
+                  Until then your clip saves as an MP4 that you can turn into a sticker yourself.
+                </p>
+              )}
               <p className="font-semibold">Your clip is saving to your phone.</p>
               <ol className="mt-2 list-decimal space-y-1 ps-5">
                 <li>Open WhatsApp and any chat.</li>

@@ -28,9 +28,17 @@ export const AUDIO_STICKER_HERO = {
   h1: "WhatsApp Audio Sticker Maker",
   tagline:
     "Choose a video from your phone or paste a link, pick the few seconds you want, and get a WhatsApp sticker that plays its sound.",
-  answer:
-    "WhatsApp stickers can play sound now. This page cuts the exact moment you want from a TikTok, Reel, YouTube video or a clip on your phone and turns it into a sticker with sound, up to 10 seconds long. You get a short code, send it in our WhatsApp group, and our bot answers with your finished sticker. Add it to your favourites and use it in any chat.",
 };
+
+/** The very short steps right under the tool, for anyone to follow at a glance. */
+export const AUDIO_STICKER_QUICK_STEPS: string[] = [
+  "Choose a video, or paste a link.",
+  "Pick the part you want.",
+  "Tap Make sticker.",
+  "Copy your code.",
+  "Send it in our WhatsApp group.",
+  "Get your sticker with sound.",
+];
 
 /** The three steps under the tool, also the page's HowTo data. */
 export const AUDIO_STICKER_STEPS: { title: string; body: string }[] = [
@@ -178,6 +186,10 @@ export const AUDIO_STICKER_FAQS: { q: string; a: string }[] = [
   {
     q: "How does the code work?",
     a: "When your sticker is ready the page shows a code that starts with PASTEANDSAVE. Send it in our WhatsApp group and our bot answers with the sticker. Each code works once, for one hour. If it has run out, make the sticker again for a new code.",
+  },
+  {
+    q: "How many stickers can I make?",
+    a: "Five WhatsApp stickers a day. Every sticker is a message from our WhatsApp number, and a number that sends too many gets blocked by WhatsApp, which would stop the group for everyone. Past five you still get your clip as an MP4, and you can make it into a sticker yourself in WhatsApp.",
   },
   {
     q: "How long can a WhatsApp sound sticker be?",

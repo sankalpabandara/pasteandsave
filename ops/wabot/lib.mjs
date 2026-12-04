@@ -9,6 +9,7 @@ import path from "node:path";
 // inside a longer message, so all of that is accepted.
 const CODE_IN_TEXT = /PASTEANDSAVE\s*=\s*([0-9a-f]{10})(?![0-9a-z])/i;
 const CODE_NAME = /^[0-9a-f]{10}$/;
+const CLAIM_LOCK = ".claimed";
 
 /** The code in a message, lower case, or null. */
 export function findCode(text) {
@@ -189,9 +190,18 @@ export async function claimSticker(store, code, now = Date.now()) {
   // A name of its own, so two claims in the same millisecond never aim at
   // one target (on Windows both such renames were seen to succeed).
   const to = path.join(claimed, `${code}-${now}-${Math.random().toString(36).slice(2, 8)}`);
+  // A lock file made with exclusive create decides who gets it: only one
+  // create can succeed, on every system. A rename alone was not enough on
+  // Windows, where two at once could both report success.
+  try {
+    await (await fsp.open(path.join(from, CLAIM_LOCK), "wx")).close();
+  } catch {
+    return null;
+  }
   try {
     await fsp.rename(from, to);
   } catch {
+    await fsp.rm(path.join(from, CLAIM_LOCK), { force: true }).catch(() => {});
     return null;
   }
   try {
@@ -207,6 +217,7 @@ export async function claimSticker(store, code, now = Date.now()) {
 /** Puts a claimed sticker back, when sending it failed, so the code can be sent again. */
 export async function releaseSticker(store, claimedDir, code) {
   try {
+    await fsp.rm(path.join(claimedDir, CLAIM_LOCK), { force: true });
     await fsp.rename(claimedDir, path.join(store, "codes", code));
   } catch {
     await fsp.rm(claimedDir, { recursive: true, force: true }).catch(() => {});
@@ -225,19 +236,34 @@ export class SenderLimit {
     this.hits = new Map();
   }
 
-  take(sender, now = Date.now()) {
+  recent(sender, now = Date.now()) {
     const recent = (this.hits.get(sender) || []).filter((t) => now - t < this.windowMs);
-    if (recent.length >= this.max) {
-      this.hits.set(sender, recent);
-      return false;
-    }
-    recent.push(now);
     this.hits.set(sender, recent);
-    if (this.hits.size > 5000) {
-      for (const [key, times] of this.hits) {
-        if (times.every((t) => now - t >= this.windowMs)) this.hits.delete(key);
-      }
-    }
+    return recent;
+  }
+
+  /** Whether one more would still be within the limit, without counting it. */
+  allowed(sender, now = Date.now()) {
+    return this.recent(sender, now).length < this.max;
+  }
+
+  /** Counts one, whatever the limit says. */
+  record(sender, now = Date.now()) {
+    this.recent(sender, now).push(now);
+    this.prune(now);
+  }
+
+  /** Counts one if within the limit, and says whether it was. */
+  take(sender, now = Date.now()) {
+    if (!this.allowed(sender, now)) return false;
+    this.record(sender, now);
     return true;
+  }
+
+  prune(now) {
+    if (this.hits.size <= 5000) return;
+    for (const [key, times] of this.hits) {
+      if (times.every((t) => now - t >= this.windowMs)) this.hits.delete(key);
+    }
   }
 }

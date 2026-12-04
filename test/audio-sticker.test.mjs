@@ -160,6 +160,7 @@ const pageText = [
     guide.AUDIO_STICKER_META.title,
     guide.AUDIO_STICKER_META.description,
     guide.AUDIO_STICKER_HERO,
+    guide.AUDIO_STICKER_QUICK_STEPS,
     guide.AUDIO_STICKER_STEPS,
     // Section ids are anchors in the address, like the slug, not words on the page.
     guide.AUDIO_STICKER_GUIDE.map(({ id: _id, ...words }) => words),
@@ -186,7 +187,9 @@ test("the page has a search title, description and answers worth showing", () =>
   const { title, description } = guide.AUDIO_STICKER_META;
   assert.ok(title.length >= 30 && title.length <= 62, `title ${title.length}`);
   assert.ok(description.length >= 110 && description.length <= 165, `description ${description.length}`);
-  assert.ok(guide.AUDIO_STICKER_HERO.answer.length >= 150);
+  // The quick steps under the tool stay quick: a handful, a few words each.
+  assert.ok(guide.AUDIO_STICKER_QUICK_STEPS.length >= 4 && guide.AUDIO_STICKER_QUICK_STEPS.length <= 7);
+  for (const step of guide.AUDIO_STICKER_QUICK_STEPS) assert.ok(step.split(" ").length <= 7, step);
   assert.ok(guide.AUDIO_STICKER_FAQS.length >= 5);
   const ids = guide.AUDIO_STICKER_GUIDE.map((s) => s.id);
   assert.equal(new Set(ids).size, ids.length);

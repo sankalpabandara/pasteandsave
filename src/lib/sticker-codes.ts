@@ -17,7 +17,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 /** What a visitor sends in the group. The bot looks for exactly this. */
 export const STICKER_CODE_PREFIX = "PASTEANDSAVE=";
@@ -148,6 +148,105 @@ export async function sweepStickerCodes(dir = stickerStoreDir(), now = Date.now(
     }
   }
   return removed;
+}
+
+// ---- the daily limit -------------------------------------------------------
+//
+// Every sticker is a message our WhatsApp number sends, and a number that
+// sends too much gets banned. So one visitor (one IP address) gets this many
+// codes in any 24 hours. Past it they still get their clip as an MP4.
+//
+// Kept on disk, so a deploy or restart does not hand everyone a fresh five.
+// Addresses are stored only as salted hashes: the salt is made once, kept
+// beside the counts, and never leaves the server.
+
+export const STICKERS_PER_DAY = 5;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+type Counts = Record<string, number[]>;
+
+// One read and write at a time, so two jobs finishing together cannot both
+// read the old count and both get through.
+let quotaQueue: Promise<unknown> = Promise.resolve();
+function serial<T>(work: () => Promise<T>): Promise<T> {
+  const next = quotaQueue.then(work, work);
+  quotaQueue = next.catch(() => {});
+  return next;
+}
+
+async function salt(dir: string): Promise<string> {
+  const file = path.join(dir, ".quota-salt");
+  try {
+    return (await fsp.readFile(file, "utf8")).trim();
+  } catch {
+    const made = randomBytes(24).toString("hex");
+    await fsp.mkdir(dir, { recursive: true });
+    await fsp.writeFile(file, made, { mode: 0o600 });
+    return made;
+  }
+}
+
+async function readCounts(file: string): Promise<Counts> {
+  try {
+    const raw = JSON.parse(await fsp.readFile(file, "utf8")) as unknown;
+    return raw && typeof raw === "object" ? (raw as Counts) : {};
+  } catch {
+    return {};
+  }
+}
+
+async function writeCounts(file: string, counts: Counts): Promise<void> {
+  const temp = `${file}.${process.pid}.tmp`;
+  await fsp.writeFile(temp, JSON.stringify(counts));
+  await fsp.rename(temp, file);
+}
+
+/** Drops everything older than a day, and anyone left with nothing. */
+function prune(counts: Counts, now: number): Counts {
+  const kept: Counts = {};
+  for (const [key, times] of Object.entries(counts)) {
+    if (!Array.isArray(times)) continue;
+    const recent = times.filter((t) => typeof t === "number" && now - t < DAY_MS);
+    if (recent.length > 0) kept[key] = recent;
+  }
+  return kept;
+}
+
+export type StickerQuota =
+  | { ok: true; release: () => Promise<void> }
+  | { ok: false; retryAt: number };
+
+/**
+ * Takes one of this visitor's daily stickers. release gives it back, for
+ * when no code came of it after all (the files failed, the store was full).
+ * When none are left, says when the oldest of the day's runs out.
+ */
+export function takeStickerQuota(owner: string, dir = stickerStoreDir(), now = Date.now()): Promise<StickerQuota> {
+  return serial(async () => {
+    await fsp.mkdir(dir, { recursive: true });
+    const file = path.join(dir, "daily.json");
+    const key = createHash("sha256").update(`${await salt(dir)}:${owner}`).digest("hex").slice(0, 32);
+    const counts = prune(await readCounts(file), now);
+    const times = counts[key] ?? [];
+    if (times.length >= STICKERS_PER_DAY) {
+      await writeCounts(file, counts);
+      return { ok: false as const, retryAt: Math.min(...times) + DAY_MS };
+    }
+    counts[key] = [...times, now];
+    await writeCounts(file, counts);
+    return {
+      ok: true as const,
+      release: () =>
+        serial(async () => {
+          const later = await readCounts(file);
+          const mine = later[key];
+          if (!Array.isArray(mine)) return;
+          const at = mine.indexOf(now);
+          if (at >= 0) mine.splice(at, 1);
+          await writeCounts(file, prune(later, Date.now()));
+        }),
+    };
+  });
 }
 
 /** The message a visitor sends in the group for one code. */

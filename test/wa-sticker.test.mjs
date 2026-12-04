@@ -15,12 +15,14 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { WEBP_LADDER, WEBP_MAX_BYTES, clipArgs, opusArgs, webpArgs } from "../src/lib/sticker-clip.ts";
 import {
+  STICKERS_PER_DAY,
   STICKER_CODE_TTL_MS,
   readBotStatus,
   resetBotStatusCache,
   saveStickerCode,
   stickerCodeMessage,
   sweepStickerCodes,
+  takeStickerQuota,
   withStickerExif,
 } from "../src/lib/sticker-codes.ts";
 import {
@@ -347,4 +349,70 @@ test("the protobuf reader walks nested fields", () => {
   assert.equal(Buffer.from(readFields(top[0].value)[0].value).toString(), "hi");
   assert.equal(top[1].value, 7);
   assert.throws(() => readFields(Buffer.from([0x0a, 0x05, 0x01])), /truncated/);
+});
+
+test("one visitor gets five WhatsApp stickers a day, kept across restarts, by hashed address", async () => {
+  const dir = tempDir();
+  try {
+    const start = Date.now();
+    assert.equal(STICKERS_PER_DAY, 5);
+    for (let i = 0; i < 5; i++) {
+      const q = await takeStickerQuota("203.0.113.7", dir, start + i * 60_000);
+      assert.equal(q.ok, true, `sticker ${i + 1}`);
+    }
+    const sixth = await takeStickerQuota("203.0.113.7", dir, start + 10 * 60_000);
+    assert.equal(sixth.ok, false);
+    assert.equal(sixth.retryAt, start + 24 * 60 * 60 * 1000, "when the first of the day runs out");
+
+    // Someone else is not affected.
+    assert.equal((await takeStickerQuota("198.51.100.2", dir, start)).ok, true);
+
+    // A day after the first, one more is allowed.
+    assert.equal((await takeStickerQuota("203.0.113.7", dir, start + 24 * 60 * 60 * 1000 + 1)).ok, true);
+
+    // The address itself is never written down.
+    const saved = fs.readFileSync(path.join(dir, "daily.json"), "utf8");
+    assert.ok(!saved.includes("203.0.113.7") && !saved.includes("198.51.100.2"));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a sticker that never got a code is given back", async () => {
+  const dir = tempDir();
+  try {
+    const now = Date.now();
+    const taken = [];
+    for (let i = 0; i < 5; i++) taken.push(await takeStickerQuota("x", dir, now + i));
+    assert.equal((await takeStickerQuota("x", dir, now + 10)).ok, false);
+    await taken[2].release();
+    assert.equal((await takeStickerQuota("x", dir, now + 20)).ok, true);
+    assert.equal((await takeStickerQuota("x", dir, now + 30)).ok, false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("five jobs finishing at once cannot squeeze a sixth through", async () => {
+  const dir = tempDir();
+  try {
+    const now = Date.now();
+    const results = await Promise.all(Array.from({ length: 8 }, () => takeStickerQuota("same", dir, now)));
+    assert.equal(results.filter((r) => r.ok).length, 5);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the bot counts a person's stickers only when one is sent", () => {
+  const daily = new SenderLimit(5, 24 * 60 * 60 * 1000);
+  for (let i = 0; i < 5; i++) {
+    assert.equal(daily.allowed("p", i), true);
+    daily.record("p", i);
+  }
+  assert.equal(daily.allowed("p", 10), false);
+  // Asking does not use one up.
+  const fresh = new SenderLimit(1, 1000);
+  assert.equal(fresh.allowed("q", 0), true);
+  assert.equal(fresh.allowed("q", 0), true);
 });

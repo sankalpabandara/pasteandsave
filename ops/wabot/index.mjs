@@ -52,8 +52,15 @@ const GROUP_FULL_AT = 1000;
 // Messages older than this when they arrive (sent while the bot was down)
 // are skipped: their codes have run out anyway.
 const STALE_MESSAGE_S = 60 * 60;
-// How many stickers one person may ask for in ten minutes.
-const PER_SENDER = new SenderLimit(8, 10 * 60 * 1000);
+// Any code message counts here, used or not, so nobody can make the bot
+// reply over and over; past it their messages are ignored for a while.
+const BURST = new SenderLimit(8, 10 * 60 * 1000);
+// Stickers actually sent to one person in a day. The site also allows five
+// codes per visitor a day; this catches codes passed around or made from
+// many addresses. Every sticker is a message from our number, and a number
+// that sends too much is banned.
+const STICKERS_PER_DAY = 5;
+const DAILY = new SenderLimit(STICKERS_PER_DAY, 24 * 60 * 60 * 1000);
 // Never more waiting than this; past it new requests are refused.
 const MAX_QUEUE = 300;
 // A pause between sends, so the number does not look like it is flooding.
@@ -318,11 +325,21 @@ async function ensureGroup() {
 
 const queue = [];
 let working = false;
-// Senders already told they are going too fast, so they are told once.
+// Senders already told they reached the day's limit, so they are told once.
 const warned = new Set();
 
+/** Who sent it, the same for all their devices (the :12 device part removed). */
 function senderOf(m) {
-  return m.key.participant || m.key.remoteJid;
+  return (m.key.participant || m.key.remoteJid).replace(/:[0-9]+@/, "@");
+}
+
+const LIMIT_TEXT = `That is ${STICKERS_PER_DAY} stickers today, the most we can send to one person. Send the code again tomorrow.`;
+
+function tellLimitOnce(m, sender) {
+  if (warned.has(sender)) return false;
+  warned.add(sender);
+  setTimeout(() => warned.delete(sender), 24 * 60 * 60 * 1000).unref();
+  return true;
 }
 
 function onMessage(m) {
@@ -341,12 +358,9 @@ function onMessage(m) {
     if (sentAt && Date.now() / 1000 - sentAt > STALE_MESSAGE_S) return;
 
     const sender = senderOf(m);
-    if (!PER_SENDER.take(sender)) {
-      if (!warned.has(sender)) {
-        warned.add(sender);
-        setTimeout(() => warned.delete(sender), 10 * 60 * 1000);
-        enqueue({ m, kind: "slow" });
-      }
+    if (!BURST.take(sender)) return;
+    if (!DAILY.allowed(sender)) {
+      if (tellLimitOnce(m, sender)) enqueue({ m, kind: "limit" });
       return;
     }
     if (queue.length >= MAX_QUEUE) {
@@ -376,8 +390,8 @@ async function pump() {
       }
       const item = queue.shift();
       try {
-        if (item.kind === "slow") {
-          await replyText(item.m, "That is a lot of stickers at once. Wait a few minutes, then send the code again.");
+        if (item.kind === "limit") {
+          await replyText(item.m, LIMIT_TEXT);
         } else {
           await deliver(item.m, item.code);
         }
@@ -409,6 +423,13 @@ async function react(m, emoji) {
 
 async function deliver(m, code) {
   const chat = m.key.remoteJid;
+  const sender = senderOf(m);
+  // Checked again here: several codes from one person can be waiting in
+  // the queue at once, and each send below counts.
+  if (!DAILY.allowed(sender)) {
+    if (tellLimitOnce(m, sender)) await replyText(m, LIMIT_TEXT);
+    return;
+  }
   const folder = await claimSticker(STORE, code);
   if (!folder) {
     await react(m, "❌");
@@ -438,6 +459,7 @@ async function deliver(m, code) {
     sent.set(message.key.id, message.message);
     if (sent.size > 500) sent.delete(sent.keys().next().value);
     await sock.relayMessage(chat, message.message, { messageId: message.key.id });
+    DAILY.record(sender);
     log(`sent ${code} to ${chat.endsWith("@g.us") ? "group" : "direct"} ${ogg ? "with" : "without"} sound`);
     await fsp.rm(folder, { recursive: true, force: true }).catch(() => {});
   } catch (err) {
