@@ -133,3 +133,116 @@ export function stickerFilename(title: string): string {
   const clean = title.replace(/[\\/:*?"<>|]+/g, "_").trim().slice(0, 100) || "clip";
   return `${clean} sticker.mp4`;
 }
+
+// What our WhatsApp bot sends: an animated WebP for the picture and a
+// separate Ogg Opus file for the sound, both made from the finished clip.
+// WhatsApp keeps the two apart; the bot links them in the message itself.
+
+/**
+ * Quality and frame rate tried in turn until the WebP is small enough. The
+ * first step fits a six second clip in about 340 KB; the later ones are for
+ * busy ten second clips.
+ */
+export const WEBP_LADDER: ReadonlyArray<{ quality: number; fps: number }> = [
+  { quality: 60, fps: 15 },
+  { quality: 45, fps: 12 },
+  { quality: 30, fps: 12 },
+  { quality: 20, fps: 10 },
+];
+
+/** Past about 1 MB an animated sticker stops playing on some phones. */
+export const WEBP_MAX_BYTES = 900 * 1024;
+
+/**
+ * ffmpeg's arguments for the sticker picture: a looping animated WebP,
+ * 512 square. A clip that kept its own shape is centred on a clear square,
+ * so it shows as it is instead of being stretched.
+ */
+export function webpArgs(input: string, output: string, step: { quality: number; fps: number }): string[] {
+  const size = STICKER_SIZE;
+  return [
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-nostdin",
+    "-i",
+    input,
+    "-map",
+    "0:v:0",
+    "-an",
+    "-vf",
+    `fps=${step.fps},scale=${size}:${size}:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,` +
+      `pad=${size}:${size}:(ow-iw)/2:(oh-ih)/2:color=0x00000000`,
+    "-c:v",
+    "libwebp_anim",
+    "-lossless",
+    "0",
+    "-q:v",
+    String(step.quality),
+    "-compression_level",
+    "4",
+    "-loop",
+    "0",
+    "-map_metadata",
+    "-1",
+    "-f",
+    "webp",
+    "-y",
+    output,
+  ];
+}
+
+/**
+ * ffmpeg's arguments for the sticker sound, in two runs: the clip's sound to
+ * stereo Opus first, then that to mono Opus at 32 kbps. Going straight to
+ * mono in one run makes phones say "Couldn't play sticker sound"; the second
+ * run is what WhatsApp's own app produces. The sound ends a tenth of a
+ * second before the picture, which absorbs the padding Opus adds at the end.
+ */
+export function opusArgs(input: string, middle: string, output: string, seconds: number): [string[], string[]] {
+  const common = ["-hide_banner", "-loglevel", "error", "-nostdin"];
+  const first = [
+    ...common,
+    "-i",
+    input,
+    "-map",
+    "0:a:0",
+    "-vn",
+    "-ac",
+    "2",
+    "-ar",
+    "48000",
+    "-c:a",
+    "libopus",
+    "-b:a",
+    "64k",
+    "-map_metadata",
+    "-1",
+    "-f",
+    "ogg",
+    "-y",
+    middle,
+  ];
+  const second = [
+    ...common,
+    "-i",
+    middle,
+    "-t",
+    String(Math.max(0.5, Math.round((seconds - 0.1) * 100) / 100)),
+    "-ac",
+    "1",
+    "-ar",
+    "48000",
+    "-c:a",
+    "libopus",
+    "-b:a",
+    "32k",
+    "-map_metadata",
+    "-1",
+    "-f",
+    "ogg",
+    "-y",
+    output,
+  ];
+  return [first, second];
+}

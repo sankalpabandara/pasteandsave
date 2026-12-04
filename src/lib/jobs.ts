@@ -31,7 +31,16 @@ import { recordProxyUsage } from "./proxy-budget";
 import { infoExit, takeInfo } from "./info-cache";
 import { markExitBad, markExitBadFor, pickExit, poolActive } from "./proxy-pool";
 import { hostNeedsProxy, shouldTryDirect } from "./proxy-routing";
-import { clipArgs, stickerFilename, type StickerClip } from "./sticker-clip";
+import {
+  WEBP_LADDER,
+  WEBP_MAX_BYTES,
+  clipArgs,
+  opusArgs,
+  stickerFilename,
+  webpArgs,
+  type StickerClip,
+} from "./sticker-clip";
+import { readBotStatus, saveStickerCode, withStickerExif } from "./sticker-codes";
 
 /**
  * Sites whose downloads replay the lookup's own links instead of reading the
@@ -70,6 +79,8 @@ export type Job = {
   tmpDir: string;
   filePath?: string;
   filename?: string;
+  /** The sound sticker maker's code for our WhatsApp group, when the bot is up. */
+  sticker?: { code: string; invite: string; expiresAt: number };
   createdAt: number;
 };
 
@@ -335,28 +346,35 @@ const CLIP_TIMEOUT_MS = 90 * 1000;
 const CLIP_FAILED = "That video could not be cut into a clip. Try another start time or another video.";
 const FFMPEG_PATH = path.join(FFMPEG_DIR, process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg");
 
+// A clip and its sticker files together: the clip, up to four tries at the
+// WebP and two sound passes, each with its own CLIP_TIMEOUT_MS. Real runs take
+// seconds; this is only the point where a stuck one is given up on.
+const STICKER_JOB_TIMEOUT_MS = 4 * 60 * 1000;
+
 /**
- * Cuts one sticker clip with ffmpeg. Resolves true when the clip was written
- * and has something in it. track is handed the running process, and null once
- * it ends, so a job deadline can stop it.
+ * Runs ffmpeg once for the sticker maker. Resolves true when output was
+ * written and has something in it. track is handed the running process, and
+ * null once it ends, so a job deadline can stop it. quiet leaves a failure
+ * out of the log, for a step that is expected to fail sometimes.
  */
-function makeClip(
-  input: string,
+function runFfmpeg(
+  args: string[],
   output: string,
-  clip: StickerClip,
   track: (child: ChildProcess | null) => void,
   label: string,
+  what: string,
+  quiet = false,
 ): Promise<boolean> {
   return new Promise((resolve) => {
     let child: ChildProcess;
     try {
-      child = spawn(FFMPEG_PATH, clipArgs(input, output, clip), {
+      child = spawn(FFMPEG_PATH, args, {
         windowsHide: true,
         detached: OWN_GROUP,
         stdio: ["ignore", "ignore", "pipe"],
       });
     } catch (err) {
-      console.error(`[${label}] clip spawn failed: ${err instanceof Error ? err.message : "error"}`);
+      console.error(`[${label}] ${what} spawn failed: ${err instanceof Error ? err.message : "error"}`);
       resolve(false);
       return;
     }
@@ -375,7 +393,7 @@ function makeClip(
       if (code !== 0) {
         // The paths in here are the job's own temporary ones, and this stays
         // in the server log; the visitor only ever sees CLIP_FAILED.
-        console.error(`[${label}] clip failed exit=${code} ${tail.replace(/\s+/g, " ").slice(-300)}`);
+        if (!quiet) console.error(`[${label}] ${what} failed exit=${code} ${tail.replace(/\s+/g, " ").slice(-300)}`);
         resolve(false);
         return;
       }
@@ -388,6 +406,71 @@ function makeClip(
     child.on("error", () => void done(-1));
     child.on("close", (code) => void done(code));
   });
+}
+
+/** Cuts one sticker clip. */
+function makeClip(
+  input: string,
+  output: string,
+  clip: StickerClip,
+  track: (child: ChildProcess | null) => void,
+  label: string,
+): Promise<boolean> {
+  return runFfmpeg(clipArgs(input, output, clip), output, track, label, "clip");
+}
+
+/**
+ * Makes the two files our WhatsApp bot sends, from a finished clip, and files
+ * them under a code. Only while the bot is linked and running: otherwise
+ * there is nobody to send the code to, and the visitor gets the MP4 alone.
+ *
+ * Never fails the job. Any problem here is logged and the visitor still gets
+ * the clip, just without a code.
+ */
+async function makeWhatsAppSticker(
+  clipPath: string,
+  workDir: string,
+  seconds: number,
+  track: (child: ChildProcess | null) => void,
+  label: string,
+): Promise<Job["sticker"]> {
+  const status = readBotStatus();
+  if (!status) return undefined;
+  try {
+    const webpPath = path.join(workDir, "sticker.webp");
+    let webp: Buffer | null = null;
+    for (const step of WEBP_LADDER) {
+      if (!(await runFfmpeg(webpArgs(clipPath, webpPath, step), webpPath, track, label, "webp"))) return undefined;
+      if ((await fsp.stat(webpPath)).size <= WEBP_MAX_BYTES) {
+        webp = await fsp.readFile(webpPath);
+        break;
+      }
+    }
+    if (!webp) {
+      console.error(`[${label}] webp still over ${WEBP_MAX_BYTES} bytes at the lowest quality`);
+      return undefined;
+    }
+
+    // A video with no sound fails the first pass, which is expected, so that
+    // one is not logged; the sticker is then sent without sound.
+    const middle = path.join(workDir, "sound-stereo.ogg");
+    const oggPath = path.join(workDir, "sound.ogg");
+    const [first, second] = opusArgs(clipPath, middle, oggPath, seconds);
+    let ogg: Buffer | null = null;
+    if (await runFfmpeg(first, middle, track, label, "sound", true)) {
+      if (await runFfmpeg(second, oggPath, track, label, "sound")) ogg = await fsp.readFile(oggPath);
+    }
+
+    const saved = await saveStickerCode({ webp: withStickerExif(webp), ogg });
+    if (!saved) {
+      console.error(`[${label}] sticker store is full, sending the clip without a code`);
+      return undefined;
+    }
+    return { code: saved.code, invite: status.invite, expiresAt: saved.expiresAt };
+  } catch (err) {
+    console.error(`[${label}] sticker files failed: ${err instanceof Error ? err.message : "error"}`);
+    return undefined;
+  }
 }
 
 /**
@@ -416,12 +499,16 @@ export async function startUploadClipJob(opts: {
     job.status = "error";
     job.error = "That took too long and was stopped. Please try again.";
     stopTree(current);
-  }, CLIP_TIMEOUT_MS + 30_000);
+  }, STICKER_JOB_TIMEOUT_MS);
   void (async () => {
     const output = path.join(tmpDir, CLIP_NAME);
-    const made = await makeClip(input, output, opts.clip, (c) => (current = c), `job ${id}`);
-    clearTimeout(killTimer);
+    const track = (c: ChildProcess | null) => (current = c);
+    const made = await makeClip(input, output, opts.clip, track, `job ${id}`);
     fsp.rm(input, { force: true }).catch(() => {});
+    if (made && job.status !== "error") {
+      job.sticker = await makeWhatsAppSticker(output, tmpDir, opts.clip.length, track, `job ${id}`);
+    }
+    clearTimeout(killTimer);
     if (job.status !== "error") {
       if (made) {
         job.filePath = output;
@@ -853,7 +940,12 @@ export function startJob(opts: StartJobOptions): string {
           // The sticker maker wants a few seconds of it, not the whole video.
           job.status = "converting";
           const clipPath = path.join(tmpDir, CLIP_NAME);
-          const made = await makeClip(filePath, clipPath, opts.clip, (c) => (current = c), `job ${id}`);
+          const track = (c: ChildProcess | null) => (current = c);
+          const made = await makeClip(filePath, clipPath, opts.clip, track, `job ${id}`);
+          if (made && (job.status as JobStatus) !== "error") {
+            fsp.rm(filePath, { force: true }).catch(() => {});
+            job.sticker = await makeWhatsAppSticker(clipPath, tmpDir, opts.clip.length, track, `job ${id}`);
+          }
           // The job's deadline may have stopped it, and said so, while it ran;
           // TypeScript cannot see that happen across the await, hence the cast.
           const stopped = (job.status as JobStatus) === "error";
@@ -866,7 +958,6 @@ export function startJob(opts: StartJobOptions): string {
             finish();
             return;
           }
-          fsp.rm(filePath, { force: true }).catch(() => {});
           job.filePath = clipPath;
           job.filename = stickerFilename(opts.title);
           job.percent = 100;

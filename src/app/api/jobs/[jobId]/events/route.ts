@@ -62,6 +62,8 @@ export async function GET(
           percent: job.percent,
           error: job.error,
           filename: job.filename,
+          // Only the sound sticker maker's jobs have one, and only once done.
+          sticker: job.status === "done" ? job.sticker : undefined,
         });
 
         if (job.status === "done" || job.status === "error") {

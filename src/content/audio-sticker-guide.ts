@@ -13,7 +13,7 @@ export const AUDIO_STICKER_PATH = `/${AUDIO_STICKER_SLUG}`;
 export const AUDIO_STICKER_META = {
   title: "WhatsApp Audio Sticker Maker: Make Stickers With Sound",
   description:
-    "Make a WhatsApp audio sticker from a TikTok, Reel, YouTube clip or a video on your phone. Pick the moment, keep the sound, then finish it in WhatsApp.",
+    "Make a WhatsApp sticker with sound from a TikTok, Reel, YouTube clip or a video on your phone. Pick the moment, send the code in our group, and get your sticker.",
   keywords: [
     "whatsapp audio sticker maker",
     "whatsapp sound sticker",
@@ -27,24 +27,24 @@ export const AUDIO_STICKER_META = {
 export const AUDIO_STICKER_HERO = {
   h1: "WhatsApp Audio Sticker Maker",
   tagline:
-    "Paste a link or choose a video, pick the few seconds you want, and save a square clip with its sound, ready for WhatsApp's sticker maker.",
+    "Paste a link or choose a video, pick the few seconds you want, and get a WhatsApp sticker that plays its sound.",
   answer:
-    "WhatsApp now lets you make stickers that play sound. The feature is rolling out in the WhatsApp beta for Android: you make a sticker from a video and keep its sound or add your own. This page cuts the exact moment you want from a TikTok, Reel, YouTube video or a clip on your phone, as a square video up to 10 seconds long with the sound kept, so it is ready to turn into a sticker.",
+    "WhatsApp stickers can play sound now. This page cuts the exact moment you want from a TikTok, Reel, YouTube video or a clip on your phone and turns it into a sticker with sound, up to 10 seconds long. You get a short code, send it in our WhatsApp group, and our bot answers with your finished sticker. Add it to your favourites and use it in any chat.",
 };
 
 /** The three steps under the tool, also the page's HowTo data. */
 export const AUDIO_STICKER_STEPS: { title: string; body: string }[] = [
   {
-    title: "Get the clip",
-    body: "Paste a link or choose a video from your phone. Pick where the clip starts and how long it runs, then tap Make clip. The clip saves to your phone.",
+    title: "Pick the moment",
+    body: "Paste a link or choose a video from your phone. Set where the sticker starts and how long it runs, then tap Make sticker.",
   },
   {
-    title: "Open the sticker maker",
-    body: "In any WhatsApp chat, tap the sticker button, then Create. Choose the clip you just saved.",
+    title: "Send the code",
+    body: "Copy the code you get. Open our WhatsApp group, join it the first time, and send the code there as a message.",
   },
   {
-    title: "Keep the sound and send",
-    body: "Tap the sound button at the top of the editor and keep the clip's own sound, or add another. Then send it.",
+    title: "Save your sticker",
+    body: "Our bot answers with your sticker, sound included, within a few seconds. Tap it and add it to your favourites.",
   },
 ];
 
@@ -63,12 +63,24 @@ export const AUDIO_STICKER_GUIDE: GuideSection[] = [
     id: "how-to",
     heading: "How to make a WhatsApp sticker with sound",
     paragraphs: [
-      "A sound sticker is a short moving sticker that plays a few seconds of audio when someone taps it. You make it inside WhatsApp, from a video on your phone. The hard part is usually getting the right few seconds, in the right shape, with the sound still in it. That is the part this page does.",
+      "A sound sticker is a short moving sticker that plays a few seconds of audio when someone taps it. The hard part is getting the right few seconds, in the right shape, with the sound still in it, and then into WhatsApp as a sticker. This page does all of it.",
     ],
     steps: [
       "Copy the link of the TikTok, Instagram Reel, Facebook video or YouTube Short you want, or keep a video on your phone ready.",
       "Paste the link above, or tap Choose video. Move the start slider to the line you want and set the length. Two to six seconds works best.",
-      "Tap Make clip. You get a square MP4 with the sound, saved to your phone.",
+      "Tap Make sticker. After a few seconds you get a code that starts with PASTEANDSAVE.",
+      "Tap the code to copy it, then tap Open the WhatsApp group. Join the group if it is your first time.",
+      "Paste the code in the group as a message and send it. Our bot answers with your sticker, sound included.",
+      "Tap the sticker and add it to your favourites. It is now yours to send in any chat.",
+    ],
+  },
+  {
+    id: "in-whatsapp",
+    heading: "Make the sticker yourself in WhatsApp",
+    paragraphs: [
+      "WhatsApp also has its own sticker maker that can keep a video's sound, in its beta for Android. If you would rather finish the sticker there, tap Save the clip as MP4 once your sticker is ready. You get a square video with the sound, saved to your phone.",
+    ],
+    steps: [
       "Open WhatsApp and any chat. Tap the sticker button next to the text box, then tap Create and choose the clip.",
       "Tap the sound button at the top of the editor. Keep the clip's original sound, or use Add sound to pick a sound effect, a file from your phone, or a voice note you record there.",
       "Send it. To keep it handy, tap the sticker in the chat and add it to your favourites.",
@@ -86,7 +98,7 @@ export const AUDIO_STICKER_GUIDE: GuideSection[] = [
     id: "beta",
     heading: "How to join the WhatsApp beta on Android",
     paragraphs: [
-      "Sound stickers are in the beta first, so you need the beta version of WhatsApp to make them. Joining is free and you keep all your chats.",
+      "WhatsApp's own sticker maker with sound is in the beta first, so you need the beta version of WhatsApp to use it. You do not need it to get a sticker from our group. Joining is free and you keep all your chats.",
     ],
     steps: [
       "Open the Google Play Store and search for WhatsApp Messenger.",
@@ -111,15 +123,15 @@ export const AUDIO_STICKER_GUIDE: GuideSection[] = [
     id: "iphone",
     heading: "Can I make WhatsApp audio stickers on iPhone?",
     paragraphs: [
-      "Not yet. In December 2026 sound stickers are only in the Android beta. WhatsApp usually brings features like this to iPhone after Android, but it has not said when. You can still use this page on an iPhone to cut and save the clip, ready for the day it arrives.",
+      "WhatsApp's own sticker maker with sound is only in the Android beta in December 2026, and WhatsApp has not said when it comes to iPhone. A sticker from our group is different: it arrives finished, so you can use this page on an iPhone, send the code in the group and save the sticker you get back. If it shows without sound, update WhatsApp from the App Store.",
     ],
   },
   {
     id: "packs-and-groups",
     heading: "Sound sticker packs, downloads and group links",
     paragraphs: [
-      "Search results are full of sound sticker packs, download sites and WhatsApp group links that promise ready made stickers. Some websites ask you to join their WhatsApp group and send a code, and a bot in the group posts your sticker back.",
-      "Those bots run on unofficial copies of WhatsApp, which break WhatsApp's rules, so their numbers can be banned and the group can vanish overnight. Everyone in a group can also see your phone number. Making the sticker yourself in WhatsApp keeps your number private and works for as long as WhatsApp does.",
+      "Search results are full of sound sticker packs, download sites and WhatsApp group links that promise ready made stickers. Many work the way this page does: you send a code in a WhatsApp group and a bot in the group posts your sticker back.",
+      "Two things to know before you join any of these groups, ours included. Everyone in a group can see your phone number and the stickers posted there. And the bots run on an ordinary WhatsApp number, not an official WhatsApp service, so a group can stop working without warning. If you would rather keep your number private, save the clip as MP4 and make the sticker yourself in WhatsApp.",
     ],
   },
   {
@@ -134,7 +146,7 @@ export const AUDIO_STICKER_GUIDE: GuideSection[] = [
     id: "animated",
     heading: "How to make an animated WhatsApp sticker without sound",
     paragraphs: [
-      "In the beta, follow the same steps and simply leave the sound off in WhatsApp's editor: the video you choose in Create becomes a moving sticker. Without the beta, a sticker app from Play Store can turn the same clip into a moving sticker pack that you add to WhatsApp.",
+      "Choose a video with no sound, or a silent moment, and our bot sends a moving sticker without sound. In WhatsApp's beta you can also make one yourself: follow the steps above and leave the sound off in the editor.",
     ],
   },
   {
@@ -151,7 +163,7 @@ export const AUDIO_STICKER_GUIDE: GuideSection[] = [
     points: [
       "Two to six seconds is plenty. One clear line or one sound beats a whole scene.",
       "Keep the face or the subject in the middle. The clip is cropped to a square, so the edges are lost.",
-      "If the subject is off to one side, switch off Square crop to keep the whole picture, then move it in WhatsApp's editor.",
+      "If the subject is off to one side, switch off Square crop to keep the whole picture. It is placed in the middle of a clear square.",
       "Pick a moment where the sound is loud and clear. Quiet speech is hard to hear from a phone speaker.",
       "Only use clips you made or are allowed to share.",
     ],
@@ -161,7 +173,11 @@ export const AUDIO_STICKER_GUIDE: GuideSection[] = [
 export const AUDIO_STICKER_FAQS: { q: string; a: string }[] = [
   {
     q: "Is this audio sticker maker free?",
-    a: "Yes. Paste a link or choose a video, pick the moment and save the clip. There is no account and nothing to install.",
+    a: "Yes. Paste a link or choose a video, pick the moment, and send the code in our group. There is no account and nothing to install.",
+  },
+  {
+    q: "How does the code work?",
+    a: "When your sticker is ready the page shows a code that starts with PASTEANDSAVE. Send it in our WhatsApp group and our bot answers with the sticker. Each code works once, for one hour. If it has run out, make the sticker again for a new code.",
   },
   {
     q: "How long can a WhatsApp sound sticker be?",
@@ -169,7 +185,7 @@ export const AUDIO_STICKER_FAQS: { q: string; a: string }[] = [
   },
   {
     q: "Why does my sound sticker play with no sound?",
-    a: "Sound stickers start muted. Tap the speaker button on the sticker to hear it. If it still makes no sound, the clip may have been silent, so try a moment where the sound is loud.",
+    a: "Sound stickers start muted. Tap the speaker button on the sticker to hear it. If it still makes no sound, update WhatsApp, or the clip may have been silent, so try a moment where the sound is loud.",
   },
   {
     q: "Can I add my own voice to a sticker?",
@@ -180,12 +196,12 @@ export const AUDIO_STICKER_FAQS: { q: string; a: string }[] = [
     a: "Any video on your phone, or a link from TikTok, Instagram, Facebook, YouTube, X and the other sites PasteAndSave supports.",
   },
   {
-    q: "Is my video kept after the clip is made?",
-    a: "No. The video and the clip are deleted from our server as soon as the clip is saved to your phone. Anything never collected is deleted automatically, within two hours at most.",
+    q: "Is my video kept after the sticker is made?",
+    a: "No. Your video is deleted as soon as the sticker is made. The sticker itself waits on our server until our bot sends it, or for one hour if the code is never used, and is then deleted.",
   },
   {
-    q: "Do the people I send it to need the beta?",
-    a: "You need the beta to make a sound sticker. People receiving it see it as a sticker with a speaker button. How it plays on older versions of WhatsApp can vary while the feature is new.",
+    q: "Do I or the people I send it to need the beta?",
+    a: "No beta is needed for a sticker from our group. People receiving it see a sticker with a speaker button. How it plays on older versions of WhatsApp can vary while the feature is new, so updating WhatsApp helps.",
   },
 ];
 

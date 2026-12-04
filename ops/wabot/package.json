@@ -1,0 +1,19 @@
+{
+  "name": "pasteandsave-wabot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Answers sticker codes from pasteandsave.com in our WhatsApp group",
+  "type": "module",
+  "main": "index.mjs",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node index.mjs",
+    "selftest": "node selftest.mjs"
+  },
+  "dependencies": {
+    "baileys": "7.0.1",
+    "pino": "9.14.0"
+  }
+}

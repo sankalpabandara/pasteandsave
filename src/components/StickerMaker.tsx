@@ -22,19 +22,40 @@ import {
   STICKER_UPLOAD_MAX_BYTES,
 } from "@/lib/sticker-clip";
 
-// The sound sticker maker: a link or a video from the device in, a short
-// square MP4 with its sound out, for WhatsApp's own sticker maker to finish.
+// The sound sticker maker: a link or a video from the device in, a sticker
+// with sound out. While our WhatsApp bot is running the visitor gets a code to
+// send in our group, and the bot answers with the finished sticker. When it
+// is not, they get a short square MP4 with its sound, for WhatsApp's own
+// sticker maker to finish.
 // The page is English only, so its own words are written here; the shared
 // errors (bad link, offline, too slow) come from the downloader's text so
 // both tools say the same thing.
 
 type Source = "link" | "file";
 
+type StickerCode = { code: string; invite: string; expiresAt: number };
+
 type Stage =
   | { kind: "idle" }
   | { kind: "uploading" | "starting" | "downloading" | "converting"; percent: number }
   | { kind: "error"; message: string }
-  | { kind: "done" };
+  | { kind: "done"; jobId: string; sticker: StickerCode | null };
+
+// What the group expects. Must match STICKER_CODE_PREFIX in sticker-codes.ts
+// (that file reads the disk, so it is not imported into the browser).
+const CODE_PREFIX = "PASTEANDSAVE=";
+
+function isStickerCode(value: unknown): value is StickerCode {
+  if (!value || typeof value !== "object") return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.code === "string" &&
+    /^[0-9a-f]{10}$/.test(v.code) &&
+    typeof v.invite === "string" &&
+    v.invite.startsWith("https://chat.whatsapp.com/") &&
+    typeof v.expiresAt === "number"
+  );
+}
 
 const MAX_UPLOAD_MB = Math.round(STICKER_UPLOAD_MAX_BYTES / (1024 * 1024));
 
@@ -81,7 +102,7 @@ function stageLabel(stage: Stage): string {
     case "downloading":
       return `Getting the video, ${Math.round(stage.percent)}%`;
     case "converting":
-      return "Cutting your clip";
+      return "Making your sticker";
     default:
       return "";
   }
@@ -101,7 +122,7 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
   const [info, setInfo] = useState<InfoResult | null>(null);
 
   // A video chosen from the device, played here from memory, never uploaded
-  // until Make clip is pressed.
+  // until Make sticker is pressed.
   const [file, setFile] = useState<File | null>(null);
   const [fileUrl, setFileUrl] = useState<string | null>(null);
   const [fileDuration, setFileDuration] = useState<number | null>(null);
@@ -118,6 +139,8 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
   const [error, setError] = useState<string | null>(null);
   const [stage, setStage] = useState<Stage>({ kind: "idle" });
   const [askReview, setAskReview] = useState(false);
+  // Whether the code was just copied, to say so on its button.
+  const [copied, setCopied] = useState(false);
   const closeReview = useCallback(() => setAskReview(false), []);
   const sourceRef = useRef<EventSource | null>(null);
   const xhrRef = useRef<XMLHttpRequest | null>(null);
@@ -279,7 +302,7 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
     sourceRef.current = events;
     let finished = false;
     events.onmessage = (ev) => {
-      let payload: { status?: string; percent?: number; error?: string };
+      let payload: { status?: string; percent?: number; error?: string; sticker?: unknown };
       try {
         payload = JSON.parse(ev.data);
       } catch {
@@ -294,11 +317,15 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
       if (payload.status === "done") {
         finished = true;
         events.close();
-        window.location.href = `/api/jobs/${jobId}/file`;
-        setStage({ kind: "done" });
-        // After the file is on its way, so the prompt never stands between
-        // a visitor and their clip.
-        if (takeReviewTurn(browserStore())) setTimeout(() => setAskReview(true), 1500);
+        const sticker = isStickerCode(payload.sticker) ? payload.sticker : null;
+        setCopied(false);
+        // With a code, the sticker comes from the group, and the MP4 is there
+        // to save if they want it. Without one, the MP4 is the result.
+        if (!sticker) window.location.href = `/api/jobs/${jobId}/file`;
+        setStage({ kind: "done", jobId, sticker });
+        // After the result is in front of them, so the prompt never stands
+        // between a visitor and their sticker.
+        if (takeReviewTurn(browserStore())) setTimeout(() => setAskReview(true), sticker ? 20_000 : 1500);
         return;
       }
       const percent = payload.percent ?? 0;
@@ -404,6 +431,27 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
     setLength(STICKER_DEFAULT_SECONDS);
   }
 
+  /**
+   * Puts the code on the clipboard. Where the browser refuses, the code is
+   * selected instead, so a long press copies it.
+   */
+  async function copyCode(code: string) {
+    try {
+      await navigator.clipboard.writeText(CODE_PREFIX + code);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+      const el = document.getElementById("sticker-code");
+      const selection = window.getSelection();
+      if (el && selection) {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
+    }
+  }
+
   // The part of the picture that becomes the sticker, drawn over the preview.
   const landscape = frame ? frame.w >= frame.h : true;
 
@@ -499,7 +547,7 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
       )}
 
       <p role="status" aria-live="polite" className="sr-only">
-        {loading ? "Reading the link" : busy ? stageLabel(stage) : stage.kind === "done" ? "Your clip is ready" : ""}
+        {loading ? "Reading the link" : busy ? stageLabel(stage) : stage.kind === "done" ? "Your sticker is ready" : ""}
       </p>
 
       {source === "link" && info && (
@@ -657,7 +705,73 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
             </span>
           </label>
 
-          {stage.kind === "done" ? (
+          {stage.kind === "done" && stage.sticker ? (
+            <div className="mt-5 rounded-xl bg-violet-50 p-4 text-sm text-neutral-800 dark:bg-violet-900/25 dark:text-neutral-100">
+              <p className="font-semibold">Your sticker is ready. Get it on WhatsApp in two steps.</p>
+              <ol className="mt-3 space-y-4">
+                <li>
+                  <p>
+                    <span className="font-semibold">1.</span> Copy this code.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void copyCode(stage.sticker!.code)}
+                    className="mt-2 flex w-full items-center justify-between gap-3 rounded-lg border border-violet-300 bg-white px-3 py-2.5 text-start hover:border-violet-500 dark:border-violet-400/40 dark:bg-neutral-900"
+                  >
+                    <span id="sticker-code" className="select-all break-all font-mono text-sm text-neutral-900 dark:text-white">
+                      {CODE_PREFIX}
+                      {stage.sticker.code}
+                    </span>
+                    <span className="shrink-0 text-xs font-semibold text-violet-700 dark:text-violet-300">
+                      {copied ? "Copied" : "Copy"}
+                    </span>
+                  </button>
+                </li>
+                <li>
+                  <p>
+                    <span className="font-semibold">2.</span> Open our WhatsApp group, join it if this is your first
+                    time, then paste the code as a message and send it.
+                  </p>
+                  <a
+                    href={stage.sticker.invite}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => void copyCode(stage.sticker!.code)}
+                    className="mt-2 inline-block rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-violet-700"
+                  >
+                    Open the WhatsApp group
+                  </a>
+                </li>
+              </ol>
+              <p className="mt-4 text-xs text-neutral-600 dark:text-neutral-300">
+                Our bot answers in the group with your sticker, sound included, within a few seconds. Tap it and add it
+                to your favourites to keep it. The code works once, for one hour. Stickers are posted in the group, so
+                other members can see them.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <a
+                  href={`/api/jobs/${stage.jobId}/file`}
+                  className="rounded-lg border border-black/10 px-4 py-2 text-xs font-medium text-neutral-700 hover:bg-white dark:border-white/10 dark:text-neutral-200 dark:hover:bg-white/5"
+                >
+                  Save the clip as MP4
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setStage({ kind: "idle" })}
+                  className="rounded-lg border border-black/10 px-4 py-2 text-xs font-medium text-neutral-700 hover:bg-white dark:border-white/10 dark:text-neutral-200 dark:hover:bg-white/5"
+                >
+                  Make another from this video
+                </button>
+                <button
+                  type="button"
+                  onClick={startOver}
+                  className="rounded-lg border border-black/10 px-4 py-2 text-xs font-medium text-neutral-700 hover:bg-white dark:border-white/10 dark:text-neutral-200 dark:hover:bg-white/5"
+                >
+                  Start over
+                </button>
+              </div>
+            </div>
+          ) : stage.kind === "done" ? (
             <div className="mt-5 rounded-xl bg-violet-50 p-4 text-sm text-neutral-800 dark:bg-violet-900/25 dark:text-neutral-100">
               <p className="font-semibold">Your clip is saving to your phone.</p>
               <ol className="mt-2 list-decimal space-y-1 ps-5">
@@ -701,7 +815,7 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
                     style={{ width: `${stage.kind === "converting" ? 100 : stage.percent}%` }}
                   />
                 )}
-                <span className="relative">{busy ? stageLabel(stage) : "Make clip"}</span>
+                <span className="relative">{busy ? stageLabel(stage) : "Make sticker"}</span>
               </button>
               {stage.kind === "error" && (
                 <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">

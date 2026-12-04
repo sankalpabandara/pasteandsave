@@ -1,0 +1,4 @@
+node_modules/
+auth/
+*.log
+ecosystem.config.cjs

@@ -1,0 +1,70 @@
+# WhatsApp sticker bot
+
+Answers sticker codes from pasteandsave.com/whatsapp-audio-sticker-maker in our
+WhatsApp group with the finished sticker, sound included.
+
+How it fits together:
+
+1. The site cuts the clip, makes `sticker.webp` (animated, 512 square, with the
+   PasteAndSave pack name) and `sound.ogg` (Opus, two passes), and files them
+   under a code in `/var/lib/pasteandsave/stickers/codes/<code>/`
+   (`src/lib/sticker-codes.ts`).
+2. The visitor sends `PASTEANDSAVE=<code>` in the group.
+3. This bot claims the folder, uploads both files and sends a sticker with
+   sound, quoting the visitor's message. Wrong or used codes get a short reply.
+4. Every minute it writes `bot-status.json` (ready, invite link). The site only
+   hands out codes while that is fresh; otherwise it gives the MP4 alone.
+
+It runs as a linked device of a **spare** WhatsApp number. This is an
+unofficial client, which WhatsApp's terms do not allow, and numbers used this
+way can be banned. Never link the main number.
+
+## Where things live on the server
+
+| What | Where |
+| --- | --- |
+| Code (a copy of this folder) | `/opt/wabot` |
+| WhatsApp session (secret, never commit) | `/var/lib/pasteandsave/wabot-auth` |
+| Group list | `/var/lib/pasteandsave/wabot-state.json` |
+| Latest pairing code while linking | `/var/lib/pasteandsave/wabot-pairing.json` |
+| Shared with the site | `/var/lib/pasteandsave/stickers` |
+| pm2 process | `pasteandsave-wabot` |
+
+The site's auto deploy does not touch the bot. It is installed outside the app
+folder on purpose, so its `node_modules` never sits inside the Next build.
+
+## Install or update
+
+```sh
+rsync -a --delete --exclude node_modules --exclude ecosystem.config.cjs /opt/pasteandsave/ops/wabot/ /opt/wabot/
+cd /opt/wabot && npm ci --omit=dev --ignore-scripts && node selftest.mjs
+pm2 restart pasteandsave-wabot || pm2 start ecosystem.config.cjs
+pm2 save
+```
+
+`selftest.mjs` must print `ok`. It checks that the two message fields WhatsApp
+uses for sticker sound still encode with the installed Baileys; the bot runs
+the same check at start and stays offline if it fails.
+
+## Linking the spare number (first time, or after a log out)
+
+1. Create `/opt/wabot/ecosystem.config.cjs` from `ecosystem.example.cjs` with
+   `BOT_NUMBER` set to the spare number, country code first, digits only.
+2. Have the spare phone ready: WhatsApp, Linked devices, Link a device, then
+   "Link with phone number instead".
+3. `pm2 restart pasteandsave-wabot --update-env`, then
+   `pm2 logs pasteandsave-wabot` and type the `PAIRING CODE` it prints. A new
+   code is printed every few minutes until one is used.
+4. When the log says `ready, invite https://chat.whatsapp.com/...` the bot made
+   the group "PasteAndSave Stickers" and the site starts handing out codes.
+
+If the phone removes the linked device, the log says so. Delete
+`/var/lib/pasteandsave/wabot-auth` and link again.
+
+## Groups
+
+The bot uses a group it is admin of, named `PasteAndSave Stickers` (made by it,
+or made by hand on the spare phone with that name). Near 1000 members it starts
+`PasteAndSave Stickers 2` and the site switches to the new invite. Codes are
+answered in every group in the list, and in direct chats unless
+`ANSWER_DIRECT=0`.
