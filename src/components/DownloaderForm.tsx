@@ -8,59 +8,16 @@ import ReviewPrompt from "@/components/ReviewPrompt";
 import { browserStore, takeReviewTurn } from "@/lib/review";
 import { fill, type Locale } from "@/lib/i18n";
 import type { DownloaderText } from "@/i18n";
-
-/**
- * The message for a failed request. English pages show the server's own
- * wording, which can be more specific than the general one for its code;
- * other languages show the translation for the code, since the server only
- * speaks English.
- */
-function apiError(
-  data: { error?: unknown; code?: unknown },
-  status: number,
-  locale: Locale,
-  t: DownloaderText,
-  fallback: string,
-): string {
-  if (locale === "en" && typeof data.error === "string") return data.error;
-  const code =
-    typeof data.code === "string" ? data.code : status === 429 ? "TOO_MANY" : status === 503 ? "BUSY" : "";
-  return (code in t.errors ? t.errors[code as keyof DownloaderText["errors"]] : "") || fallback;
-}
-
-type VideoTier = {
-  formatId: string;
-  ext: string;
-  label: string;
-  height: number;
-  hasAudio: boolean;
-  filesize: number | null;
-};
-
-type AudioOption = {
-  id: string;
-  label: string;
-  audioFormat: "mp3" | "m4a";
-  bitrate: number | null;
-};
-
-type ImageFormat = {
-  formatId: string;
-  ext: string;
-  label: string;
-  filesize: number | null;
-};
-
-type InfoResult = {
-  title: string;
-  thumbnail: string | null;
-  duration: number | null;
-  uploader: string | null;
-  site: string | null;
-  video: VideoTier[];
-  audio: AudioOption[];
-  images: ImageFormat[];
-};
+import {
+  apiError,
+  checkUrl,
+  formatDuration,
+  networkErrorMessage,
+  postJson,
+  type AudioOption,
+  type InfoResult,
+  type VideoTier,
+} from "@/lib/downloader-client";
 
 type PlaylistEntry = { title: string; url: string; duration: number | null };
 type PlaylistInfo = { title: string; entries: PlaylistEntry[]; truncated: boolean };
@@ -93,13 +50,6 @@ function formatBytes(bytes: number | null): string {
   return `${mb.toFixed(1)} MB`;
 }
 
-function formatDuration(seconds: number | null): string {
-  if (!seconds) return "";
-  const m = Math.floor(seconds / 60);
-  const s = Math.round(seconds % 60);
-  return `${m}:${s.toString().padStart(2, "0")}`;
-}
-
 function statusLabel(job: JobState, t: DownloaderText): string {
   switch (job.status) {
     case "starting":
@@ -113,59 +63,6 @@ function statusLabel(job: JobState, t: DownloaderText): string {
     default:
       return "";
   }
-}
-
-// A lookup can be slow (the source site is fetched live), but it must never
-// hang forever, without a ceiling a stalled request leaves the spinner
-// running with no way out.
-const LOOKUP_TIMEOUT_MS = 120_000;
-
-type UrlCheck = { url: string } | { error: string };
-
-// Catches the obvious mistakes before spending a slow round trip on them, and
-// forgives a pasted address that is missing its https:// prefix.
-function checkUrl(raw: string, t: DownloaderText): UrlCheck {
-  const trimmed = raw.trim();
-  if (!trimmed) return { error: t.emptyLink };
-
-  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)
-    ? trimmed
-    : `https://${trimmed}`;
-
-  let parsed: URL;
-  try {
-    parsed = new URL(withScheme);
-  } catch {
-    return { error: t.notALink };
-  }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    return { error: t.notHttp };
-  }
-  // A hostname with no dot is either a typo or a machine on the local
-  // network, neither of which is something to download from.
-  if (!parsed.hostname.includes(".")) {
-    return { error: t.noHost };
-  }
-  return { url: parsed.toString() };
-}
-
-// Wraps fetch with an abort timer so a stalled request surfaces as a real,
-// readable error instead of an endless spinner.
-function postJson(path: string, body: unknown): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), LOOKUP_TIMEOUT_MS);
-  return fetch(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    signal: controller.signal,
-  }).finally(() => clearTimeout(timer));
-}
-
-// Anything that stops the request reaching a real answer, said plainly.
-function networkErrorMessage(err: unknown, t: DownloaderText): string {
-  if (err instanceof DOMException && err.name === "AbortError") return t.tooSlow;
-  return t.offline;
 }
 
 // Every row in both tabs looks and behaves the same: a title, an optional

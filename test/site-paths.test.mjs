@@ -23,7 +23,9 @@ const paths = sitePaths(TOOL_PAGES.map((t) => t.slug), postSlugs);
 test("every tool page, blog post and legal page is listed once", () => {
   for (const t of TOOL_PAGES) assert.ok(paths.includes(`/${t.slug}`), t.slug);
   for (const s of postSlugs) assert.ok(paths.includes(`/blog/${s}`), s);
-  for (const p of ["/", "/blog", "/extension", "/terms", "/privacy"]) assert.ok(paths.includes(p), p);
+  for (const p of ["/", "/whatsapp-audio-sticker-maker", "/blog", "/extension", "/terms", "/privacy"]) {
+    assert.ok(paths.includes(p), p);
+  }
   assert.equal(new Set(paths).size, paths.length);
   assert.ok(postSlugs.length >= 15);
 });

@@ -22,6 +22,8 @@ export default async function Header({ path = "/" }: { path?: string }) {
     { label: t.youtube, href: linkFor(locale, "/youtube-video-downloader") },
     { label: t.mp3, href: linkFor(locale, "/video-to-mp3-converter") },
     { label: t.extension, href: linkFor(locale, "/extension") },
+    // English only for now, like the blog.
+    { label: t.stickers, href: "/whatsapp-audio-sticker-maker" },
     // The blog is in English only, so it keeps its one address.
     { label: t.blog, href: "/blog" },
   ];
@@ -35,7 +37,7 @@ export default async function Header({ path = "/" }: { path?: string }) {
           <Logo />
         </Link>
         {/* Wide screens keep inline links; phones and tablets get the
-            hamburger dropdown, since seven links do not fit below lg. */}
+            hamburger dropdown, since eight links do not fit below lg. */}
         <nav className="hidden min-w-0 gap-5 text-sm font-medium text-neutral-600 lg:flex dark:text-neutral-300">
           {navTools.map((n) => (
             <Link

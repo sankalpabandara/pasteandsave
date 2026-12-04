@@ -22,6 +22,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   }[] = [
     { path: "/", priority: 1, changeFrequency: "weekly" },
     ...TOOL_PAGES.map((t) => ({ path: `/${t.slug}`, priority: 0.9, changeFrequency: "weekly" as const })),
+    { path: "/whatsapp-audio-sticker-maker", priority: 0.9, changeFrequency: "weekly" },
     {
       path: "/blog",
       priority: 0.8,

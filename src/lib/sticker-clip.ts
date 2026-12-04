@@ -1,0 +1,135 @@
+// The sound sticker maker's one job on the server: cut a few seconds out of a
+// video and make them the shape WhatsApp's sticker maker wants, with the
+// sound kept. Kept free of imports so the tests can load it directly.
+//
+// WhatsApp stickers are 512 by 512. Its own sticker maker (Android beta,
+// rolling out since 25 November 2026) takes a video from the phone and can
+// keep that video's sound, so a short square MP4 with AAC audio is the most
+// useful thing to hand back: it opens in the gallery, plays everywhere, and
+// is accepted by the sticker maker as it is.
+
+export const STICKER_SIZE = 512;
+export const STICKER_MIN_SECONDS = 1;
+export const STICKER_MAX_SECONDS = 10;
+export const STICKER_DEFAULT_SECONDS = 6;
+
+// A phone clip of half a minute in 1080p is around 50 MB. Anything far past
+// this is a long recording, better cut on the phone first or sent as a link.
+export const STICKER_UPLOAD_MAX_BYTES = 80 * 1024 * 1024;
+
+// The furthest into a video a clip may start: a twelve hour stream, generously.
+const MAX_START_SECONDS = 12 * 60 * 60;
+
+export type StickerClip = {
+  /** Seconds into the video where the clip begins. */
+  start: number;
+  /** How long the clip runs, in seconds. */
+  length: number;
+  /** Crop the middle square out of the picture, or keep its whole shape. */
+  square: boolean;
+};
+
+function toNumber(value: unknown): number {
+  if (typeof value === "number") return value;
+  if (typeof value === "string" && value.trim() !== "") return Number(value);
+  return NaN;
+}
+
+function toBool(value: unknown): boolean | null {
+  if (typeof value === "boolean") return value;
+  if (value === "1" || value === "true") return true;
+  if (value === "0" || value === "false") return false;
+  return null;
+}
+
+/**
+ * The clip settings a visitor sent, or null when any of them is out of range.
+ * The numbers end up as ffmpeg arguments, so they are rebuilt from scratch
+ * here rather than passed along as given.
+ */
+export function parseClip(raw: unknown): StickerClip | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const start = toNumber(r.start);
+  const length = toNumber(r.length);
+  const square = toBool(r.square);
+  if (!Number.isFinite(start) || start < 0 || start > MAX_START_SECONDS) return null;
+  if (!Number.isFinite(length) || length < STICKER_MIN_SECONDS || length > STICKER_MAX_SECONDS) return null;
+  if (square === null) return null;
+  return {
+    start: Math.round(start * 100) / 100,
+    length: Math.round(length * 100) / 100,
+    square,
+  };
+}
+
+/** The same settings read from an address's query string (the upload sends them there). */
+export function clipFromQuery(params: URLSearchParams): StickerClip | null {
+  return parseClip({
+    start: params.get("start") ?? undefined,
+    length: params.get("length") ?? undefined,
+    square: params.get("square") ?? undefined,
+  });
+}
+
+/**
+ * ffmpeg's arguments for one clip. Run without a shell, so nothing here is
+ * ever read as a command; the paths are the job's own.
+ *
+ * Seeking before the input is fast and, because the picture is encoded
+ * again, still lands on the exact frame asked for. A video with no sound
+ * still makes a clip (the "?" on the audio map), and one with no picture
+ * fails, which is the right answer for an audio file sent by mistake.
+ */
+export function clipArgs(input: string, output: string, clip: StickerClip): string[] {
+  const size = STICKER_SIZE;
+  const shape = clip.square
+    ? // The middle square of the frame, then scaled to the sticker size.
+      `crop=min(iw\\,ih):min(iw\\,ih),scale=${size}:${size}`
+    : // The whole frame, its longer side made the sticker size.
+      `scale=if(gt(iw\\,ih)\\,${size}\\,-2):if(gt(iw\\,ih)\\,-2\\,${size})`;
+  return [
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-nostdin",
+    "-ss",
+    String(clip.start),
+    "-t",
+    String(clip.length),
+    "-i",
+    input,
+    "-map",
+    "0:v:0",
+    "-map",
+    "0:a:0?",
+    "-vf",
+    `${shape},setsar=1,fps=30`,
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-crf",
+    "23",
+    "-pix_fmt",
+    "yuv420p",
+    "-c:a",
+    "aac",
+    "-b:a",
+    "128k",
+    "-ac",
+    "2",
+    "-map_metadata",
+    "-1",
+    "-movflags",
+    "+faststart",
+    "-y",
+    output,
+  ];
+}
+
+/** The name the finished clip is saved under, from the video's title. */
+export function stickerFilename(title: string): string {
+  const clean = title.replace(/[\\/:*?"<>|]+/g, "_").trim().slice(0, 100) || "clip";
+  return `${clean} sticker.mp4`;
+}

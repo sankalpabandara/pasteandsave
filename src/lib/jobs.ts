@@ -31,6 +31,7 @@ import { recordProxyUsage } from "./proxy-budget";
 import { infoExit, takeInfo } from "./info-cache";
 import { markExitBad, markExitBadFor, pickExit, poolActive } from "./proxy-pool";
 import { hostNeedsProxy, shouldTryDirect } from "./proxy-routing";
+import { clipArgs, stickerFilename, type StickerClip } from "./sticker-clip";
 
 /**
  * Sites whose downloads replay the lookup's own links instead of reading the
@@ -213,7 +214,15 @@ export function finalizeJob(id: string) {
 // owner is who asked, the visitor's address, so one person cannot hold every
 // download slot. Optional so callers with no visitor behind them still work.
 type StartJobOptions = { owner?: string } & (
-  | { mode: "video"; url: string; formatId: string; title: string; hasAudio?: boolean }
+  | {
+      mode: "video";
+      url: string;
+      formatId: string;
+      title: string;
+      hasAudio?: boolean;
+      /** Set by the sound sticker maker: the saved video is cut down to this clip. */
+      clip?: StickerClip;
+    }
   | {
       mode: "audio";
       url: string;
@@ -315,6 +324,117 @@ export function startFileJob(opts: { owner?: string; url: string; title: string;
     } finally {
       releaseOnce();
     }
+  })();
+  return id;
+}
+
+// The sticker maker's clip of a video, and how long making one may take. A
+// clip is ten seconds at most, so a minute and a half is already generous.
+const CLIP_NAME = "sticker.mp4";
+const CLIP_TIMEOUT_MS = 90 * 1000;
+const CLIP_FAILED = "That video could not be cut into a clip. Try another start time or another video.";
+const FFMPEG_PATH = path.join(FFMPEG_DIR, process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg");
+
+/**
+ * Cuts one sticker clip with ffmpeg. Resolves true when the clip was written
+ * and has something in it. track is handed the running process, and null once
+ * it ends, so a job deadline can stop it.
+ */
+function makeClip(
+  input: string,
+  output: string,
+  clip: StickerClip,
+  track: (child: ChildProcess | null) => void,
+  label: string,
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    let child: ChildProcess;
+    try {
+      child = spawn(FFMPEG_PATH, clipArgs(input, output, clip), {
+        windowsHide: true,
+        detached: OWN_GROUP,
+        stdio: ["ignore", "ignore", "pipe"],
+      });
+    } catch (err) {
+      console.error(`[${label}] clip spawn failed: ${err instanceof Error ? err.message : "error"}`);
+      resolve(false);
+      return;
+    }
+    track(child);
+    let tail = "";
+    child.stderr?.on("data", (d: Buffer) => {
+      tail = (tail + d.toString()).slice(-1500);
+    });
+    const timer = setTimeout(() => stopTree(child), CLIP_TIMEOUT_MS);
+    let settled = false;
+    const done = async (code: number | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      track(null);
+      if (code !== 0) {
+        // The paths in here are the job's own temporary ones, and this stays
+        // in the server log; the visitor only ever sees CLIP_FAILED.
+        console.error(`[${label}] clip failed exit=${code} ${tail.replace(/\s+/g, " ").slice(-300)}`);
+        resolve(false);
+        return;
+      }
+      try {
+        resolve((await fsp.stat(output)).size > 0);
+      } catch {
+        resolve(false);
+      }
+    };
+    child.on("error", () => void done(-1));
+    child.on("close", (code) => void done(code));
+  });
+}
+
+/**
+ * A sticker clip from a video the visitor sent from their own device. The
+ * upload route has already written it to disk; it is moved into the job's
+ * folder at once, so it is cleaned up with the job whatever happens next.
+ */
+export async function startUploadClipJob(opts: {
+  owner?: string;
+  inputPath: string;
+  title: string;
+  clip: StickerClip;
+}): Promise<string> {
+  const { id, job, tmpDir, releaseOnce } = openJob(opts.owner);
+  const input = path.join(tmpDir, "upload");
+  try {
+    await fsp.rename(opts.inputPath, input);
+  } catch (err) {
+    releaseOnce();
+    cleanupJob(id);
+    throw err;
+  }
+  job.status = "converting";
+  let current: ChildProcess | null = null;
+  const killTimer = setTimeout(() => {
+    job.status = "error";
+    job.error = "That took too long and was stopped. Please try again.";
+    stopTree(current);
+  }, CLIP_TIMEOUT_MS + 30_000);
+  void (async () => {
+    const output = path.join(tmpDir, CLIP_NAME);
+    const made = await makeClip(input, output, opts.clip, (c) => (current = c), `job ${id}`);
+    clearTimeout(killTimer);
+    fsp.rm(input, { force: true }).catch(() => {});
+    if (job.status !== "error") {
+      if (made) {
+        job.filePath = output;
+        job.filename = stickerFilename(opts.title);
+        job.percent = 100;
+        job.status = "done";
+      } else {
+        job.status = "error";
+        job.error = CLIP_FAILED;
+      }
+    }
+    if (job.status === "error") fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    releaseOnce();
   })();
   return id;
 }
@@ -729,6 +849,31 @@ export function startJob(opts: StartJobOptions): string {
         }
         const filePath = path.join(tmpDir, files[0]);
         const ext = path.extname(files[0]);
+        if (opts.mode === "video" && opts.clip) {
+          // The sticker maker wants a few seconds of it, not the whole video.
+          job.status = "converting";
+          const clipPath = path.join(tmpDir, CLIP_NAME);
+          const made = await makeClip(filePath, clipPath, opts.clip, (c) => (current = c), `job ${id}`);
+          // The job's deadline may have stopped it, and said so, while it ran;
+          // TypeScript cannot see that happen across the await, hence the cast.
+          const stopped = (job.status as JobStatus) === "error";
+          if (stopped || !made) {
+            if (!stopped) {
+              job.status = "error";
+              job.error = CLIP_FAILED;
+            }
+            fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+            finish();
+            return;
+          }
+          fsp.rm(filePath, { force: true }).catch(() => {});
+          job.filePath = clipPath;
+          job.filename = stickerFilename(opts.title);
+          job.percent = 100;
+          job.status = "done";
+          finish();
+          return;
+        }
         job.filePath = filePath;
         job.filename = `${sanitizeFilename(opts.title)}${ext}`;
         job.percent = 100;

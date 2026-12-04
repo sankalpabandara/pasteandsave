@@ -10,6 +10,7 @@ import { proxyBudgetOk } from "@/lib/proxy-budget";
 import { resolveShareLink } from "@/lib/share-links";
 import { rememberedEmbed } from "@/lib/page-embeds";
 import { tiktokVideoAddress } from "@/lib/tiktok-photos";
+import { parseClip } from "@/lib/sticker-clip";
 
 export const runtime = "nodejs";
 
@@ -29,6 +30,7 @@ export async function POST(request: NextRequest) {
     hasAudio?: boolean;
     audioFormat?: string;
     bitrate?: number;
+    clip?: unknown;
   };
   try {
     body = await request.json();
@@ -60,6 +62,13 @@ export async function POST(request: NextRequest) {
     return Response.json({ error: "Invalid format." }, { status: 400 });
   }
 
+  // The sound sticker maker asks for a few seconds of a video, not all of it.
+  // Those numbers become ffmpeg arguments, so parseClip rebuilds them.
+  const clip = body.clip === undefined ? undefined : parseClip(body.clip);
+  if (clip === null || (clip && mode !== "video")) {
+    return Response.json({ error: "Invalid clip settings." }, { status: 400 });
+  }
+
   // Both of these end up as yt-dlp arguments, so neither is taken on trust:
   // only the exact values the picker offers are accepted.
   const audioFormat = body.audioFormat === "m4a" ? "m4a" : "mp3";
@@ -74,6 +83,9 @@ export async function POST(request: NextRequest) {
   // checked (pbs.twimg.com, or TikTok's tiktokcdn hosts).
   const photoIndex = mode === "video" ? photoIndexOf(body.formatId) : null;
   if (photoIndex !== null) {
+    if (clip) {
+      return Response.json({ error: "A photo has no sound to make a sticker clip from." }, { status: 400 });
+    }
     const photo = photosFor(target)?.[photoIndex - 1];
     if (!photo) {
       return Response.json(
@@ -122,6 +134,7 @@ export async function POST(request: NextRequest) {
             formatId: body.formatId!,
             title,
             hasAudio: body.hasAudio === true,
+            clip,
           })
         : startJob({ owner, mode: "audio", url: tiktokVideoAddress(target) ?? target, title, audioFormat, bitrate });
     // The lookup a moment ago already named the platform, so reuse its answer

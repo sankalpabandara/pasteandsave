@@ -147,6 +147,10 @@ export function proxy(request: NextRequest) {
     // attributes, and an injected stylesheet cannot execute anything.
     "style-src 'self' 'unsafe-inline'" + adStyle,
     "img-src 'self' data: https:",
+    // The sound sticker maker previews the video a visitor picks before
+    // anything is uploaded, by playing it from a blob: address made from
+    // their own file. Media cannot run code.
+    "media-src 'self' blob:",
     "font-src 'self' data:" + adFont,
     "connect-src 'self' https://www.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com" +
       adConnect,
@@ -182,10 +186,12 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   // Static assets and image requests carry no inline scripts and are served
-  // in far greater numbers, so they skip this entirely.
+  // in far greater numbers, so they skip this entirely. So does the sticker
+  // maker's upload: a proxy keeps a copy of each request body up to 10 MB and
+  // cuts off the rest, which would cut an uploaded video in half.
   matcher: [
     {
-      source: "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|zip|txt|xml)$).*)",
+      source: "/((?!_next/static|_next/image|favicon.ico|api/sticker/upload|.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|zip|txt|xml)$).*)",
       missing: [{ type: "header", key: "next-router-prefetch" }],
     },
     // A language prefix has to be rewritten on prefetches too: without it the

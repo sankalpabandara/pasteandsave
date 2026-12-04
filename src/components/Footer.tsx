@@ -36,6 +36,11 @@ export default async function Footer() {
             <ul className="mt-2 space-y-1.5 text-sm text-neutral-500 dark:text-neutral-400">
               {TOOL_PAGES.slice(half).map((tool) => toolLink(tool.slug))}
               <li>
+                <Link href="/whatsapp-audio-sticker-maker" className="hover:text-neutral-900 dark:hover:text-white">
+                  WhatsApp audio stickers
+                </Link>
+              </li>
+              <li>
                 <Link href="/extension" className="hover:text-neutral-900 dark:hover:text-white">
                   {t.extension}
                 </Link>

@@ -30,6 +30,7 @@ export const dict = {
     youtube: "YouTube",
     mp3: "MP3 Converter",
     extension: "Extension",
+    stickers: "Audio Stickers",
     blog: "Blog",
     openMenu: "Open menu",
     closeMenu: "Close menu",

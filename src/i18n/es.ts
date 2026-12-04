@@ -23,6 +23,7 @@ export const dict: Dict = {
     youtube: "YouTube",
     mp3: "Convertidor MP3",
     extension: "Extensión",
+    stickers: "Stickers con audio",
     blog: "Blog",
     openMenu: "Abrir menú",
     closeMenu: "Cerrar menú",
