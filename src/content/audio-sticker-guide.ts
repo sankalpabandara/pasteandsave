@@ -170,8 +170,8 @@ export const AUDIO_STICKER_GUIDE: GuideSection[] = [
     paragraphs: [],
     points: [
       "Two to six seconds is plenty. One clear line or one sound beats a whole scene.",
-      "Keep the face or the subject in the middle. The clip is cropped to a square, so the edges are lost.",
-      "If the subject is off to one side, switch off Square crop to keep the whole picture. It is placed in the middle of a clear square.",
+      "The clip is cropped to a square. With a video from your phone, drag the square over the face or the part you want. With a link, the middle is kept.",
+      "If the subject moves around a lot, switch off Square crop to keep the whole picture. It is placed in the middle of a clear square.",
       "Pick a moment where the sound is loud and clear. Quiet speech is hard to hear from a phone speaker.",
       "Only use clips you made or are allowed to share.",
     ],

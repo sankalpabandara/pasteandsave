@@ -60,6 +60,34 @@ test("the upload reads the same settings from its query string", () => {
   assert.equal(clipFromQuery(new URLSearchParams("length=4&square=1")), null);
 });
 
+test("the square can sit anywhere along the picture, and the middle is the default", () => {
+  assert.deepEqual(parseClip({ start: 1, length: 4, square: true, cropAt: 0.25 }), {
+    start: 1,
+    length: 4,
+    square: true,
+    cropAt: 0.25,
+  });
+  assert.deepEqual(parseClip({ start: 1, length: 4, square: true, cropAt: "0.5" }), { start: 1, length: 4, square: true });
+  // Without a square there is nothing to place.
+  assert.deepEqual(parseClip({ start: 1, length: 4, square: false, cropAt: 0 }), { start: 1, length: 4, square: false });
+  for (const cropAt of [-0.1, 1.1, "top", "", Infinity, "0.2; rm"]) {
+    assert.equal(parseClip({ start: 1, length: 4, square: true, cropAt }), null, String(cropAt));
+  }
+  assert.deepEqual(clipFromQuery(new URLSearchParams("start=0&length=3&square=1&crop=0")), {
+    start: 0,
+    length: 3,
+    square: true,
+    cropAt: 0,
+  });
+  const vf = (clip) => {
+    const args = clipArgs("a", "b", clip);
+    return args[args.indexOf("-vf") + 1];
+  };
+  assert.ok(vf({ start: 0, length: 3, square: true, cropAt: 0 }).startsWith("crop=min(iw\\,ih):min(iw\\,ih):(iw-ow)*0:(ih-oh)*0,scale=512:512"));
+  assert.ok(vf({ start: 0, length: 3, square: true, cropAt: 0.8 }).includes(":(iw-ow)*0.8:(ih-oh)*0.8,"));
+  assert.ok(vf({ start: 0, length: 3, square: true }).startsWith("crop=min(iw\\,ih):min(iw\\,ih),scale"));
+});
+
 test("the ffmpeg command takes the paths and numbers as separate arguments", () => {
   const args = clipArgs("/tmp/job/in put.mp4", "/tmp/job/sticker.mp4", { start: 12.5, length: 6, square: true });
   assert.equal(args[args.indexOf("-i") + 1], "/tmp/job/in put.mp4");
@@ -125,6 +153,35 @@ test("ffmpeg makes a 512 square clip with sound from a tall phone video", { skip
   }
 });
 
+test("a moved square cuts a different part of a tall video", { skip: !ffmpeg && "no ffmpeg" }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sticker-test-"));
+  try {
+    const input = path.join(dir, "tall.mp4");
+    const made = spawnSync(ffmpeg, [
+      "-hide_banner", "-loglevel", "error",
+      "-f", "lavfi", "-i", "testsrc=size=720x1280:rate=30",
+      "-t", "3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-y", input,
+    ]);
+    assert.equal(made.status, 0);
+    const firstFrame = (at) => {
+      const out = path.join(dir, `at-${at}.mp4`);
+      const r = spawnSync(ffmpeg, clipArgs(input, out, { start: 0, length: 1, square: true, cropAt: at }), { encoding: "utf8" });
+      assert.equal(r.status, 0, r.stderr);
+      const video = probe(out).streams.find((s) => s.codec_type === "video");
+      assert.deepEqual([video.width, video.height], [512, 512]);
+      return spawnSync(ffmpeg, ["-hide_banner", "-loglevel", "error", "-i", out, "-frames:v", "1", "-f", "md5", "-"], {
+        encoding: "utf8",
+      }).stdout.trim();
+    };
+    const top = firstFrame(0);
+    const bottom = firstFrame(1);
+    assert.match(top, /^MD5=/);
+    assert.notEqual(top, bottom);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a silent video still makes a clip, and an audio file does not", { skip: !ffmpeg && "no ffmpeg" }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sticker-test-"));
   try {
@@ -166,8 +223,15 @@ const pageText = [
     guide.AUDIO_STICKER_GUIDE.map(({ id: _id, ...words }) => words),
     guide.AUDIO_STICKER_FAQS,
   ]),
-  ...[...fs.readFileSync(path.join(process.cwd(), "src", "components", "StickerMaker.tsx"), "utf8").matchAll(/>\s*([^<>{}]*[A-Za-z][^<>{}]*)\s*</g)].map(
-    (m) => m[1],
+  // The words written straight into the page and its parts.
+  ...[
+    ["src", "components", "StickerMaker.tsx"],
+    ["src", "components", "StickerChatPreview.tsx"],
+    ["src", "app", "whatsapp-audio-sticker-maker", "page.tsx"],
+  ].flatMap((parts) =>
+    [...fs.readFileSync(path.join(process.cwd(), ...parts), "utf8").matchAll(/>\s*([^<>{}]*[A-Za-z][^<>{}]*)\s*</g)].map(
+      (m) => m[1],
+    ),
   ),
 ];
 

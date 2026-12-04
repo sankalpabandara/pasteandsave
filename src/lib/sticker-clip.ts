@@ -25,8 +25,14 @@ export type StickerClip = {
   start: number;
   /** How long the clip runs, in seconds. */
   length: number;
-  /** Crop the middle square out of the picture, or keep its whole shape. */
+  /** Crop a square out of the picture, or keep its whole shape. */
   square: boolean;
+  /**
+   * Where that square sits along the picture's longer side, from 0 (the top,
+   * or the left of a wide video) to 1 (the bottom, or the right). Left out
+   * for the middle, which is where it sits unless the visitor moved it.
+   */
+  cropAt?: number;
 };
 
 function toNumber(value: unknown): number {
@@ -53,14 +59,19 @@ export function parseClip(raw: unknown): StickerClip | null {
   const start = toNumber(r.start);
   const length = toNumber(r.length);
   const square = toBool(r.square);
+  const cropAt = r.cropAt === undefined || r.cropAt === null ? 0.5 : toNumber(r.cropAt);
   if (!Number.isFinite(start) || start < 0 || start > MAX_START_SECONDS) return null;
   if (!Number.isFinite(length) || length < STICKER_MIN_SECONDS || length > STICKER_MAX_SECONDS) return null;
   if (square === null) return null;
-  return {
+  if (!Number.isFinite(cropAt) || cropAt < 0 || cropAt > 1) return null;
+  const clip: StickerClip = {
     start: Math.round(start * 100) / 100,
     length: Math.round(length * 100) / 100,
     square,
   };
+  const at = Math.round(cropAt * 1000) / 1000;
+  if (square && at !== 0.5) clip.cropAt = at;
+  return clip;
 }
 
 /** The same settings read from an address's query string (the upload sends them there). */
@@ -69,6 +80,7 @@ export function clipFromQuery(params: URLSearchParams): StickerClip | null {
     start: params.get("start") ?? undefined,
     length: params.get("length") ?? undefined,
     square: params.get("square") ?? undefined,
+    cropAt: params.get("crop") ?? undefined,
   });
 }
 
@@ -83,9 +95,13 @@ export function clipFromQuery(params: URLSearchParams): StickerClip | null {
  */
 export function clipArgs(input: string, output: string, clip: StickerClip): string[] {
   const size = STICKER_SIZE;
+  // Where the square is cut from: the middle unless it was moved. Only one
+  // of the two offsets is ever more than 0, the one along the longer side.
+  const at = clip.cropAt ?? 0.5;
+  const offset = at === 0.5 ? "" : `:(iw-ow)*${at}:(ih-oh)*${at}`;
   const shape = clip.square
-    ? // The middle square of the frame, then scaled to the sticker size.
-      `crop=min(iw\\,ih):min(iw\\,ih),scale=${size}:${size}`
+    ? // A square of the frame, then scaled to the sticker size.
+      `crop=min(iw\\,ih):min(iw\\,ih)${offset},scale=${size}:${size}`
     : // The whole frame, its longer side made the sticker size.
       `scale=if(gt(iw\\,ih)\\,${size}\\,-2):if(gt(iw\\,ih)\\,-2\\,${size})`;
   return [

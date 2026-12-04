@@ -1,9 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { useAdGate } from "@/components/ads/AdProvider";
 import DownloadWait from "@/components/ads/DownloadWait";
 import ReviewPrompt from "@/components/ReviewPrompt";
+import { StickerIcon, type StickerIconName } from "@/components/StickerIcons";
 import { browserStore, takeReviewTurn } from "@/lib/review";
 import type { DownloaderText } from "@/i18n";
 import {
@@ -114,10 +124,32 @@ function stageLabel(stage: Stage): string {
   }
 }
 
-const TAB =
-  "rounded-lg px-4 py-2 text-sm font-semibold transition";
-const TAB_ON = "bg-violet-600 text-white";
-const TAB_OFF = "text-neutral-600 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-white/5";
+// The looks, in WhatsApp's colours from the .wa block in globals.css. Every
+// tap target is at least 44 pixels tall, and the main buttons fill the width,
+// so the tool is easy to use with a thumb on any phone.
+const CARD = "rounded-2xl bg-(--wa-panel) shadow-(--wa-shadow)";
+const PRIMARY =
+  "flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-(--wa-accent) px-6 text-base font-semibold text-(--wa-on-accent) transition-colors hover:bg-(--wa-accent-hover)";
+const SECONDARY =
+  "flex min-h-11 items-center justify-center gap-2 rounded-full border border-(--wa-edge) px-4 text-sm font-semibold text-(--wa-accent) transition-colors hover:bg-(--wa-raised) disabled:cursor-not-allowed disabled:opacity-60";
+// A row in a list of actions, like the options under a chat's info in WhatsApp.
+const ROW =
+  "flex min-h-12 w-full items-center gap-4 px-1 text-start text-[15px] font-medium text-(--wa-ink) transition-colors hover:bg-(--wa-raised)";
+const ROW_ICON = "size-5 shrink-0 text-(--wa-accent)";
+const NUMBER =
+  "grid size-7 shrink-0 place-items-center rounded-full bg-(--wa-accent) text-sm font-bold text-(--wa-on-accent)";
+const SPINNER = "size-5 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:animate-none";
+
+const SOURCES: { id: Source; label: string; icon: StickerIconName }[] = [
+  { id: "file", label: "Video from your phone", icon: "video" },
+  { id: "link", label: "Paste a link", icon: "link" },
+];
+
+/** How far along a slider is, for the green part of its track. */
+function fill(value: number, min: number, max: number): CSSProperties {
+  const share = max > min ? (Math.min(Math.max(value, min), max) - min) / (max - min) : 0;
+  return { "--fill": `${(share * 100).toFixed(1)}%` } as CSSProperties;
+}
 
 export default function StickerMaker({ text: t }: { text: DownloaderText }) {
   // A video from the phone comes first: most people make a sticker from
@@ -141,6 +173,10 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
   const [start, setStart] = useState(0);
   const [length, setLength] = useState(STICKER_DEFAULT_SECONDS);
   const [square, setSquare] = useState(true);
+  // Where the square sits on a video from the phone, from 0 (top or left) to
+  // 1 (bottom or right). The visitor drags it over the part they want.
+  const [cropAt, setCropAt] = useState(0.5);
+  const dragRef = useRef<{ from: number; at: number; span: number; moved: boolean } | null>(null);
   // What is being typed in the start box; null shows the slider's time.
   const [startText, setStartText] = useState<string | null>(null);
 
@@ -249,6 +285,7 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
     cancelRunning();
     setError(null);
     resetClip();
+    setCropAt(0.5);
     setFileDuration(null);
     setFrame(null);
     if (!picked) {
@@ -388,6 +425,7 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
       start: String(start),
       length: String(length),
       square: square ? "1" : "0",
+      crop: String(Math.round(cropAt * 1000) / 1000),
       name: file.name,
     });
     const xhr = new XMLHttpRequest();
@@ -462,94 +500,172 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
   }
 
   // The part of the picture that becomes the sticker, drawn over the preview.
+  // On a tall video the square slides up and down, on a wide one sideways.
   const landscape = frame ? frame.w >= frame.h : true;
+  const cropShare = frame && frame.w > 0 && frame.h > 0 ? Math.min(frame.w, frame.h) / Math.max(frame.w, frame.h) : 1;
+  const canMoveCrop = source === "file" && cropShare < 0.98 && !busy;
+  const cropOffset = `${((1 - cropShare) * cropAt * 100).toFixed(2)}%`;
+
+  // Dragging the square: how far the finger moved, as a share of how far the
+  // square can travel. A tap that does not move plays or pauses the video,
+  // since the square covers part of it.
+  function cropDown(e: ReactPointerEvent<HTMLDivElement>) {
+    const area = e.currentTarget.parentElement?.getBoundingClientRect();
+    if (!area) return;
+    dragRef.current = {
+      from: landscape ? e.clientX : e.clientY,
+      at: cropAt,
+      span: (landscape ? area.width : area.height) * (1 - cropShare),
+      moved: false,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+
+  function cropMove(e: ReactPointerEvent<HTMLDivElement>) {
+    const drag = dragRef.current;
+    if (!drag) return;
+    const moved = (landscape ? e.clientX : e.clientY) - drag.from;
+    if (Math.abs(moved) > 4) drag.moved = true;
+    if (drag.moved && drag.span > 0) setCropAt(Math.min(1, Math.max(0, drag.at + moved / drag.span)));
+  }
+
+  function cropUp() {
+    const drag = dragRef.current;
+    dragRef.current = null;
+    const video = videoRef.current;
+    if (!drag || drag.moved || !video) return;
+    stopAtRef.current = null;
+    if (video.paused) void video.play().catch(() => {});
+    else video.pause();
+  }
+
+  function cropKey(e: ReactKeyboardEvent<HTMLDivElement>) {
+    const steps: Record<string, number> = { ArrowUp: -0.05, ArrowLeft: -0.05, ArrowDown: 0.05, ArrowRight: 0.05 };
+    const next = e.key in steps ? cropAt + steps[e.key] : e.key === "Home" ? 0 : e.key === "End" ? 1 : null;
+    if (next === null) return;
+    e.preventDefault();
+    setCropAt(Math.min(1, Math.max(0, Math.round(next * 100) / 100)));
+  }
 
   return (
-    <div className="mx-auto max-w-2xl px-4">
-      <div className="glass-strong glass-sheen rounded-2xl p-3">
-        <div role="tablist" aria-label="Where the video comes from" className="flex gap-2">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={source === "file"}
-            onClick={() => switchSource("file")}
-            disabled={busy}
-            className={`${TAB} ${source === "file" ? TAB_ON : TAB_OFF}`}
-          >
-            Video from your phone
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={source === "link"}
-            onClick={() => switchSource("link")}
-            disabled={busy}
-            className={`${TAB} ${source === "link" ? TAB_ON : TAB_OFF}`}
-          >
-            Paste a link
-          </button>
+    <div className="mx-auto max-w-xl px-4">
+      <div className={`${CARD} overflow-hidden`}>
+        <div role="tablist" aria-label="Where the video comes from" className="grid grid-cols-2 border-b border-(--wa-line)">
+          {SOURCES.map((s) => {
+            const on = source === s.id;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                role="tab"
+                id={`sticker-tab-${s.id}`}
+                aria-selected={on}
+                aria-controls="sticker-source"
+                onClick={() => switchSource(s.id)}
+                disabled={busy}
+                className={`relative flex min-h-14 flex-col items-center justify-center gap-1 px-2 py-2 text-sm font-semibold transition-colors sm:min-h-13 sm:flex-row sm:gap-2 sm:text-[15px] ${
+                  on ? "text-(--wa-accent)" : "text-(--wa-muted) hover:bg-(--wa-raised)"
+                }`}
+              >
+                <StickerIcon name={s.icon} />
+                {s.label}
+                {on && (
+                  <span aria-hidden="true" className="absolute inset-x-4 bottom-0 h-[3px] rounded-t-full bg-(--wa-accent)" />
+                )}
+              </button>
+            );
+          })}
         </div>
 
-        {source === "link" ? (
-          <form onSubmit={lookup} className="mt-3 flex flex-col gap-3 sm:flex-row">
-            <input
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              type="text"
-              dir="ltr"
-              inputMode="url"
-              autoComplete="url"
-              spellCheck={false}
-              placeholder="Paste a TikTok, Reel, YouTube or Facebook link"
-              aria-label="Video link"
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? "sticker-error" : undefined}
-              className="w-full min-w-0 flex-1 rounded-xl border border-black/10 bg-white/70 px-4 py-3 text-base outline-none focus:border-violet-500 sm:text-sm dark:border-white/10 dark:bg-black/30 dark:text-white dark:placeholder:text-neutral-400"
-            />
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={handlePaste}
-                className="rounded-xl border border-black/10 px-4 py-3 text-sm font-medium text-neutral-700 hover:bg-neutral-50 dark:border-white/10 dark:text-neutral-300 dark:hover:bg-white/5"
+        <div role="tabpanel" id="sticker-source" aria-labelledby={`sticker-tab-${source}`} className="p-4 sm:p-5">
+          {source === "link" ? (
+            <form onSubmit={lookup}>
+              <div className="flex items-center gap-2">
+                <div className="relative min-w-0 flex-1">
+                  <input
+                    value={url}
+                    onChange={(e) => setUrl(e.target.value)}
+                    type="text"
+                    dir="ltr"
+                    inputMode="url"
+                    autoComplete="url"
+                    spellCheck={false}
+                    placeholder="Paste a video link"
+                    aria-label="Video link"
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? "sticker-error" : "sticker-link-help"}
+                    className="h-12 w-full rounded-full border border-(--wa-line) bg-(--wa-raised) ps-4 pe-22 text-base text-(--wa-ink) placeholder:text-(--wa-muted) focus:border-(--wa-accent)"
+                  />
+                  <button
+                    type="button"
+                    onClick={handlePaste}
+                    className="absolute inset-y-1.5 end-1.5 rounded-full bg-(--wa-panel) px-3 text-sm font-semibold text-(--wa-accent) shadow-(--wa-shadow)"
+                  >
+                    {t.paste}
+                  </button>
+                </div>
+                <button
+                  type="submit"
+                  disabled={loading || busy}
+                  aria-busy={loading}
+                  aria-label="Find video"
+                  className="grid size-12 shrink-0 place-items-center rounded-full bg-(--wa-accent) text-(--wa-on-accent) transition-colors hover:bg-(--wa-accent-hover) disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {loading ? <span aria-hidden="true" className={SPINNER} /> : <StickerIcon name="send" />}
+                </button>
+              </div>
+              <p id="sticker-link-help" className="mt-2 px-4 text-sm text-(--wa-muted)">
+                {loading ? "Reading the link" : "TikTok, Instagram, Facebook, YouTube, X and more"}
+              </p>
+            </form>
+          ) : file ? (
+            <div className="flex items-center gap-3 rounded-xl border border-(--wa-line) p-3">
+              <StickerIcon name="video" className="size-6 shrink-0 text-(--wa-muted)" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium">{file.name}</p>
+                <p className="text-sm text-(--wa-muted)">{(file.size / (1024 * 1024)).toFixed(1)} MB</p>
+              </div>
+              <label
+                className={`${SECONDARY} shrink-0 cursor-pointer has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-(--wa-accent) ${
+                  busy ? "pointer-events-none opacity-60" : ""
+                }`}
               >
-                {t.paste}
-              </button>
-              <button
-                type="submit"
-                disabled={loading || busy}
-                aria-busy={loading}
-                className="flex-1 rounded-xl bg-violet-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-60 sm:flex-none"
-              >
-                {loading ? "Reading the link" : "Find video"}
-              </button>
+                Change
+                <input
+                  type="file"
+                  accept="video/*"
+                  className="sr-only"
+                  disabled={busy}
+                  onChange={(e) => chooseFile(e.target.files?.[0])}
+                />
+              </label>
             </div>
-          </form>
-        ) : (
-          <div className="mt-3">
-            <label className="flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-black/15 bg-white/50 px-4 py-6 text-center hover:border-violet-500 dark:border-white/15 dark:bg-black/20">
-              <span className="text-sm font-semibold text-violet-700 dark:text-violet-300">
-                {file ? "Choose another video" : "Choose video"}
-              </span>
-              <span className="text-xs text-neutral-500 dark:text-neutral-400">
-                {file ? file.name : `MP4, MOV or WEBM, up to ${MAX_UPLOAD_MB} MB`}
-              </span>
-              <input
-                type="file"
-                accept="video/*"
-                className="sr-only"
-                disabled={busy}
-                onChange={(e) => chooseFile(e.target.files?.[0])}
-              />
-            </label>
-          </div>
-        )}
+          ) : (
+            <>
+              <label
+                className={`${PRIMARY} min-h-13 cursor-pointer has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-(--wa-accent)`}
+              >
+                <StickerIcon name="video" />
+                Choose video
+                <input
+                  type="file"
+                  accept="video/*"
+                  className="sr-only"
+                  disabled={busy}
+                  onChange={(e) => chooseFile(e.target.files?.[0])}
+                />
+              </label>
+              <p className="mt-2 text-center text-sm text-(--wa-muted)">MP4, MOV or WEBM, up to {MAX_UPLOAD_MB} MB</p>
+            </>
+          )}
+        </div>
       </div>
 
       {error && (
         <p
           id="sticker-error"
           role="alert"
-          className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300"
+          className="mt-3 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800 dark:bg-red-950/60 dark:text-red-200"
         >
           {error}
         </p>
@@ -560,22 +676,30 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
       </p>
 
       {source === "link" && info && (
-        <div className="glass glass-hairline mt-6 flex gap-4 rounded-2xl p-4">
+        <div className={`${CARD} mt-3 flex gap-3 p-3`}>
           {info.thumbnail && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={info.thumbnail} alt="" className="h-20 w-20 shrink-0 rounded-xl object-cover" />
+            <div className="relative size-20 shrink-0 overflow-hidden rounded-lg bg-black">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={info.thumbnail} alt="" className="size-full object-cover" />
+              {info.duration ? (
+                <span className="absolute bottom-1 start-1 flex items-center gap-0.5 rounded bg-black/65 px-1 text-xs font-medium tabular-nums text-white">
+                  <StickerIcon name="play" className="size-3" />
+                  {formatDuration(info.duration)}
+                </span>
+              ) : null}
+            </div>
           )}
-          <div className="min-w-0 flex-1">
-            <p className="line-clamp-2 font-medium text-neutral-900 dark:text-white">{info.title}</p>
-            <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-              {[info.uploader, formatDuration(info.duration)].filter(Boolean).join(" · ")}
+          <div className="min-w-0 flex-1 py-0.5">
+            <p className="line-clamp-2 font-semibold">{info.title}</p>
+            <p className="mt-1 truncate text-sm text-(--wa-muted)">
+              {[info.uploader, info.thumbnail ? "" : formatDuration(info.duration)].filter(Boolean).join(", ")}
             </p>
           </div>
         </div>
       )}
 
       {source === "file" && fileUrl && (
-        <div className="glass glass-hairline mt-6 overflow-hidden rounded-2xl p-3">
+        <div className={`${CARD} mt-3 overflow-hidden p-2`}>
           <div className="relative mx-auto max-h-[60vh] w-fit overflow-hidden rounded-xl bg-black">
             <video
               ref={videoRef}
@@ -602,23 +726,54 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
               onError={() => setError("This video could not be played here. It can still be sent, but check the start time carefully.")}
             />
             {square && frame && (
-              // Darkens what the square crop will cut away.
+              // The square that becomes the sticker. Its shadow darkens what
+              // the crop cuts away.
               <div
-                aria-hidden="true"
-                className={`pointer-events-none absolute left-1/2 top-1/2 aspect-square -translate-x-1/2 -translate-y-1/2 rounded-sm border-2 border-white/90 ${
-                  landscape ? "h-full" : "w-full"
+                role={canMoveCrop ? "slider" : undefined}
+                tabIndex={canMoveCrop ? 0 : undefined}
+                aria-hidden={canMoveCrop ? undefined : true}
+                aria-label={canMoveCrop ? "Part of the picture the sticker shows" : undefined}
+                aria-orientation={canMoveCrop ? (landscape ? "horizontal" : "vertical") : undefined}
+                aria-valuemin={canMoveCrop ? 0 : undefined}
+                aria-valuemax={canMoveCrop ? 100 : undefined}
+                aria-valuenow={canMoveCrop ? Math.round(cropAt * 100) : undefined}
+                aria-valuetext={
+                  canMoveCrop ? `${Math.round(cropAt * 100)}% from the ${landscape ? "left" : "top"}` : undefined
+                }
+                onPointerDown={canMoveCrop ? cropDown : undefined}
+                onPointerMove={canMoveCrop ? cropMove : undefined}
+                onPointerUp={canMoveCrop ? cropUp : undefined}
+                onPointerCancel={() => (dragRef.current = null)}
+                onKeyDown={canMoveCrop ? cropKey : undefined}
+                className={`absolute aspect-square select-none rounded-sm border-2 border-white/90 ${
+                  landscape ? "top-0 h-full" : "left-0 w-full"
+                } ${
+                  canMoveCrop
+                    ? `cursor-grab active:cursor-grabbing ${landscape ? "touch-pan-y" : "touch-pan-x"}`
+                    : "pointer-events-none"
                 }`}
-                style={{ boxShadow: "0 0 0 100vmax rgba(0,0,0,0.45)" }}
-              />
+                style={{ boxShadow: "0 0 0 100vmax rgba(0,0,0,0.45)", [landscape ? "left" : "top"]: cropOffset }}
+              >
+                {canMoveCrop && (
+                  <span className="pointer-events-none absolute left-1/2 top-1/2 grid size-10 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-black/45 text-white">
+                    <StickerIcon name="drag" className={`size-6 ${landscape ? "rotate-90" : ""}`} />
+                  </span>
+                )}
+              </div>
             )}
           </div>
+          {square && frame && cropShare < 0.98 && (
+            <p className="px-2 pb-1 pt-2.5 text-center text-sm text-(--wa-muted)">
+              Drag the square over the part you want in your sticker.
+            </p>
+          )}
         </div>
       )}
 
       {ready && (
-        <div className="glass glass-hairline mt-4 rounded-2xl p-4">
-          <div className="flex items-baseline justify-between gap-3">
-            <label htmlFor="sticker-start" className="text-sm font-medium text-neutral-900 dark:text-white">
+        <div className={`${CARD} mt-3 p-4 sm:p-5`}>
+          <div className="flex items-center justify-between gap-3">
+            <label htmlFor="sticker-start" className="font-semibold">
               Start
             </label>
             <input
@@ -636,7 +791,7 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
                 }
               }}
               disabled={busy}
-              className="w-24 rounded-lg border border-black/10 bg-white/70 px-2 py-1 text-end text-base tabular-nums text-neutral-800 outline-none focus:border-violet-500 sm:text-sm dark:border-white/10 dark:bg-black/30 dark:text-neutral-100"
+              className="h-11 w-24 rounded-lg border border-(--wa-line) bg-(--wa-raised) px-3 text-end text-base tabular-nums text-(--wa-ink) focus:border-(--wa-accent)"
             />
           </div>
           <input
@@ -649,167 +804,193 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
             onChange={(e) => moveStart(Number(e.target.value))}
             disabled={busy}
             aria-valuetext={clock(start)}
-            className="mt-2 w-full accent-violet-600"
+            className="wa-range mt-1"
+            style={fill(start, 0, maxStart)}
           />
           {source === "link" && (
-            <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+            <p className="text-sm text-(--wa-muted)">
               Watch the video in its app, note when your moment starts, and type that time in the box, like 1:05.
             </p>
           )}
           {source === "file" && (
-            <div className="mt-2 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={startHere}
-                disabled={busy}
-                className="rounded-lg border border-black/10 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50 dark:border-white/10 dark:text-neutral-300 dark:hover:bg-white/5"
-              >
-                Start where the video is paused
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={startHere} disabled={busy} className={SECONDARY}>
+                Start where paused
               </button>
-              <button
-                type="button"
-                onClick={playClip}
-                disabled={busy}
-                className="rounded-lg border border-black/10 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50 dark:border-white/10 dark:text-neutral-300 dark:hover:bg-white/5"
-              >
+              <button type="button" onClick={playClip} disabled={busy} className={SECONDARY}>
+                <StickerIcon name="play" className="size-4" />
                 Play the clip
               </button>
             </div>
           )}
 
-          <div className="mt-5 flex items-baseline justify-between gap-3">
-            <label htmlFor="sticker-length" className="text-sm font-medium text-neutral-900 dark:text-white">
-              Length
-            </label>
-            <span className="text-sm tabular-nums text-neutral-600 dark:text-neutral-300">
-              {length} s, ends at {clock(end)}
-            </span>
+          <div className="mt-5 border-t border-(--wa-line) pt-4">
+            <div className="flex items-center justify-between gap-3">
+              <label htmlFor="sticker-length" className="font-semibold">
+                Length
+              </label>
+              <span className="text-sm tabular-nums text-(--wa-muted)">
+                {length} s, ends at {clock(end)}
+              </span>
+            </div>
+            <input
+              id="sticker-length"
+              type="range"
+              min={STICKER_MIN_SECONDS}
+              max={STICKER_MAX_SECONDS}
+              step={0.5}
+              value={length}
+              onChange={(e) => setLength(Number(e.target.value))}
+              disabled={busy}
+              aria-valuetext={`${length} seconds`}
+              className="wa-range mt-1"
+              style={fill(length, STICKER_MIN_SECONDS, STICKER_MAX_SECONDS)}
+            />
           </div>
-          <input
-            id="sticker-length"
-            type="range"
-            min={STICKER_MIN_SECONDS}
-            max={STICKER_MAX_SECONDS}
-            step={0.5}
-            value={length}
-            onChange={(e) => setLength(Number(e.target.value))}
-            disabled={busy}
-            aria-valuetext={`${length} seconds`}
-            className="mt-2 w-full accent-violet-600"
-          />
 
-          <label className="mt-5 flex items-start gap-3 text-sm text-neutral-800 dark:text-neutral-200">
+          <label className="flex cursor-pointer items-center gap-4 border-t border-(--wa-line) pt-4">
+            <span className="min-w-0 flex-1">
+              <span className="block font-semibold">Square crop</span>
+              <span className="mt-0.5 block text-sm text-(--wa-muted)">
+                {source === "file"
+                  ? "Keeps the square marked on the video, the shape of a sticker. Turn it off to keep the whole picture."
+                  : "Keeps the middle of the picture, the shape of a sticker. Turn it off to keep the whole picture."}
+              </span>
+            </span>
             <input
               type="checkbox"
+              role="switch"
               checked={square}
               onChange={(e) => setSquare(e.target.checked)}
               disabled={busy}
-              className="mt-0.5 h-4 w-4 accent-violet-600"
+              className="wa-switch"
             />
-            <span>
-              Square crop
-              <span className="block text-xs text-neutral-500 dark:text-neutral-400">
-                Keeps the middle of the picture, the shape of a sticker. Turn it off to keep the whole picture.
-              </span>
-            </span>
           </label>
 
           {stage.kind === "done" && stage.sticker ? (
-            <div className="mt-5 rounded-xl bg-violet-50 p-4 text-sm text-neutral-800 dark:bg-violet-900/25 dark:text-neutral-100">
-              <p className="font-semibold">Your sticker is ready. Get it on WhatsApp in two steps.</p>
-              <ol className="mt-3 space-y-4">
+            <div className="wa-arrive mt-5 border-t border-(--wa-line) pt-5">
+              <div className="flex items-center gap-3">
+                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-(--wa-accent) text-(--wa-on-accent)">
+                  <StickerIcon name="check" className="size-6" />
+                </span>
+                <div>
+                  <p className="text-lg font-bold leading-tight">Your sticker is ready</p>
+                  <p className="text-sm text-(--wa-muted)">Get it on WhatsApp in two steps.</p>
+                </div>
+              </div>
+
+              <ol className="mt-5 space-y-5">
                 <li>
-                  <p>
-                    <span className="font-semibold">1.</span> Copy this code.
+                  <p className="flex items-center gap-3 font-semibold">
+                    <span aria-hidden="true" className={NUMBER}>
+                      1
+                    </span>
+                    Copy this code
                   </p>
+                  {/* Drawn as the message they are about to send, with the
+                      copy button where a sent message shows its time. */}
                   <button
                     type="button"
                     onClick={() => void copyCode(stage.sticker!.code)}
-                    className="mt-2 flex w-full items-center justify-between gap-3 rounded-lg border border-violet-300 bg-white px-3 py-2.5 text-start hover:border-violet-500 dark:border-violet-400/40 dark:bg-neutral-900"
+                    className="wa-out ms-auto mt-3 me-2 block w-[calc(100%-0.5rem)] px-3 pb-1.5 pt-2.5 text-start text-(--wa-ink)"
                   >
-                    <span id="sticker-code" className="select-all break-all font-mono text-sm text-neutral-900 dark:text-white">
+                    <span id="sticker-code" className="block select-all break-all font-mono text-[15px] sm:text-base">
                       {CODE_PREFIX}
                       {stage.sticker.code}
                     </span>
-                    <span className="shrink-0 text-xs font-semibold text-violet-700 dark:text-violet-300">
-                      {copied ? "Copied" : "Copy"}
+                    <span className="mt-1 flex min-h-7 items-center justify-end gap-1 text-sm font-semibold">
+                      <StickerIcon name={copied ? "check" : "copy"} className="size-4" />
+                      {copied ? "Copied" : "Tap to copy"}
                     </span>
                   </button>
                 </li>
                 <li>
-                  <p>
-                    <span className="font-semibold">2.</span> Open our WhatsApp group, join it if this is your first
-                    time, then paste the code as a message and send it.
+                  <p className="flex items-center gap-3 font-semibold">
+                    <span aria-hidden="true" className={NUMBER}>
+                      2
+                    </span>
+                    Send it in our WhatsApp group
                   </p>
-                  <a
-                    href={stage.sticker.invite}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => void copyCode(stage.sticker!.code)}
-                    className="mt-2 inline-block rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-violet-700"
-                  >
-                    Open the WhatsApp group
-                  </a>
+                  <div>
+                    <p className="mt-2 text-sm text-(--wa-muted)">
+                      Join the group if this is your first time, then paste the code as a message and send it.
+                    </p>
+                    <a
+                      href={stage.sticker.invite}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => void copyCode(stage.sticker!.code)}
+                      className={`${PRIMARY} mt-3`}
+                    >
+                      <StickerIcon name="chat" />
+                      Open the WhatsApp group
+                    </a>
+                  </div>
                 </li>
               </ol>
-              <p className="mt-4 text-xs text-neutral-600 dark:text-neutral-300">
+
+              <p className="mt-5 rounded-xl bg-(--wa-raised) px-4 py-3 text-sm text-(--wa-muted)">
                 Our bot answers in the group with your sticker, sound included, within a few seconds. Tap it and add it
                 to your favourites to keep it. The code works once, for one hour, and you can make 5 stickers a day.
                 Stickers are posted in the group, so other members can see them.
               </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <a
-                  href={`/api/jobs/${stage.jobId}/file`}
-                  className="rounded-lg border border-black/10 px-4 py-2 text-xs font-medium text-neutral-700 hover:bg-white dark:border-white/10 dark:text-neutral-200 dark:hover:bg-white/5"
-                >
+              <div className="mt-4 divide-y divide-(--wa-line) border-y border-(--wa-line)">
+                <a href={`/api/jobs/${stage.jobId}/file`} className={ROW}>
+                  <StickerIcon name="download" className={ROW_ICON} />
                   Save the clip as MP4
                 </a>
-                <button
-                  type="button"
-                  onClick={() => setStage({ kind: "idle" })}
-                  className="rounded-lg border border-black/10 px-4 py-2 text-xs font-medium text-neutral-700 hover:bg-white dark:border-white/10 dark:text-neutral-200 dark:hover:bg-white/5"
-                >
+                <button type="button" onClick={() => setStage({ kind: "idle" })} className={ROW}>
+                  <StickerIcon name="again" className={ROW_ICON} />
                   Make another from this video
                 </button>
-                <button
-                  type="button"
-                  onClick={startOver}
-                  className="rounded-lg border border-black/10 px-4 py-2 text-xs font-medium text-neutral-700 hover:bg-white dark:border-white/10 dark:text-neutral-200 dark:hover:bg-white/5"
-                >
+                <button type="button" onClick={startOver} className={ROW}>
+                  <StickerIcon name="close" className={ROW_ICON} />
                   Start over
                 </button>
               </div>
             </div>
           ) : stage.kind === "done" ? (
-            <div className="mt-5 rounded-xl bg-violet-50 p-4 text-sm text-neutral-800 dark:bg-violet-900/25 dark:text-neutral-100">
+            <div className="wa-arrive mt-5 border-t border-(--wa-line) pt-5">
               {stage.limitedUntil && (
-                <p className="mb-3 rounded-lg bg-white px-3 py-2 dark:bg-neutral-900">
+                <p className="mb-4 rounded-xl bg-(--wa-raised) px-4 py-3 text-sm">
                   You have made 5 WhatsApp stickers today, the daily limit. You can make more {hoursUntil(stage.limitedUntil)}.
                   Until then your clip saves as an MP4 that you can turn into a sticker yourself.
                 </p>
               )}
-              <p className="font-semibold">Your clip is saving to your phone.</p>
-              <ol className="mt-2 list-decimal space-y-1 ps-5">
-                <li>Open WhatsApp and any chat.</li>
-                <li>Tap the sticker button, then Create, and choose the clip.</li>
-                <li>Tap the sound button at the top, keep the sound, and send.</li>
+              <div className="flex items-center gap-3">
+                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-(--wa-accent) text-(--wa-on-accent)">
+                  <StickerIcon name="download" className="size-6" />
+                </span>
+                <p className="text-lg font-bold leading-tight">Your clip is saving to your phone</p>
+              </div>
+              <ol className="mt-4 space-y-3">
+                {[
+                  "Open WhatsApp and any chat.",
+                  "Tap the sticker button, then Create, and choose the clip.",
+                  "Tap the sound button at the top, keep the sound, and send.",
+                ].map((step, i) => (
+                  <li key={step} className="flex items-center gap-3">
+                    <span aria-hidden="true" className={NUMBER}>
+                      {i + 1}
+                    </span>
+                    <span>{step}</span>
+                  </li>
+                ))}
               </ol>
-              <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-300">
-                No Create or sound button? See <a href="#beta" className="font-medium underline">joining the beta</a>.
+              <p className="mt-4 text-sm text-(--wa-muted)">
+                No Create or sound button? See{" "}
+                <a href="#beta" className="font-semibold text-(--wa-accent) underline">
+                  joining the beta
+                </a>
+                .
               </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => setStage({ kind: "idle" })}
-                  className="rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-700"
-                >
+              <div className="mt-4 divide-y divide-(--wa-line) border-y border-(--wa-line)">
+                <button type="button" onClick={() => setStage({ kind: "idle" })} className={ROW}>
+                  <StickerIcon name="again" className={ROW_ICON} />
                   Make another from this video
                 </button>
-                <button
-                  type="button"
-                  onClick={startOver}
-                  className="rounded-lg border border-black/10 px-4 py-2 text-xs font-medium text-neutral-700 hover:bg-white dark:border-white/10 dark:text-neutral-200 dark:hover:bg-white/5"
-                >
+                <button type="button" onClick={startOver} className={ROW}>
+                  <StickerIcon name="close" className={ROW_ICON} />
                   Start over
                 </button>
               </div>
@@ -821,19 +1002,22 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
                 onClick={makeClip}
                 disabled={busy}
                 aria-busy={busy}
-                className="relative w-full overflow-hidden rounded-xl bg-violet-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-violet-700 disabled:cursor-wait"
+                className={`${PRIMARY} relative min-h-13 overflow-hidden disabled:cursor-wait`}
               >
                 {busy && "percent" in stage && (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-y-0 start-0 bg-violet-800/60 transition-all"
+                    className="absolute inset-y-0 start-0 bg-black/20 transition-[width] dark:bg-white/30"
                     style={{ width: `${stage.kind === "converting" ? 100 : stage.percent}%` }}
                   />
                 )}
-                <span className="relative">{busy ? stageLabel(stage) : "Make sticker"}</span>
+                <span className="relative flex items-center gap-2">
+                  {busy && <span aria-hidden="true" className={SPINNER} />}
+                  {busy ? stageLabel(stage) : "Make sticker"}
+                </span>
               </button>
               {stage.kind === "error" && (
-                <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">
+                <p role="alert" className="mt-3 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800 dark:bg-red-950/60 dark:text-red-200">
                   {stage.message}
                 </p>
               )}
@@ -844,7 +1028,13 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
 
       <DownloadWait active={busy} />
 
-      {askReview && <ReviewPrompt onClose={closeReview} text={t.review} />}
+      {askReview && (
+        <ReviewPrompt
+          onClose={closeReview}
+          text={t.review}
+          primaryClassName="bg-(--wa-accent) text-(--wa-on-accent) hover:bg-(--wa-accent-hover)"
+        />
+      )}
     </div>
   );
 }

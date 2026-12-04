@@ -29,10 +29,13 @@ function countReview(action: ReviewAction) {
 export default function ReviewPrompt({
   onClose,
   text,
+  primaryClassName = "bg-violet-600 text-white hover:bg-violet-700",
 }: {
   onClose: () => void;
   /** The four strings of the box, in the page's language. */
   text: { title: string; body: string; write: string; notNow: string };
+  /** The colours of the main button, for a page with a theme of its own. */
+  primaryClassName?: string;
 }) {
   const primary = useRef<HTMLAnchorElement>(null);
   const secondary = useRef<HTMLButtonElement>(null);
@@ -109,7 +112,7 @@ export default function ReviewPrompt({
               markReviewOpened(browserStore());
               onClose();
             }}
-            className="flex-1 rounded-xl bg-violet-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-violet-700"
+            className={`flex-1 rounded-xl px-4 py-3 text-sm font-semibold transition ${primaryClassName}`}
           >
             {text.write}
           </a>

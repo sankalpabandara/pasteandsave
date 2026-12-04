@@ -263,3 +263,229 @@ body::before {
     background: var(--glass-bg-strong);
   }
 }
+
+/* The WhatsApp audio sticker page (src/app/whatsapp-audio-sticker-maker)
+   wears WhatsApp's own colours, so it looks like the app the sticker is made
+   for. Everything here hangs off .wa, which only that page uses, so the rest
+   of the site keeps its look. The values are WhatsApp's: the chat wallpaper,
+   the teal of its buttons, the green of a sent message, and their dark mode
+   twins. The type is the phone's own system font, as in the app. */
+.wa {
+  --wa-wall: #efeae2;
+  --wa-panel: #ffffff;
+  --wa-raised: #f0f2f5;
+  --wa-ink: #111b21;
+  --wa-muted: #54656f;
+  --wa-line: #e9edef;
+  --wa-edge: #8696a0;
+  --wa-track: #d1d7db;
+  --wa-accent: #008069;
+  --wa-accent-hover: #017561;
+  --wa-on-accent: #ffffff;
+  --wa-bubble: #d9fdd3;
+  --wa-bar: #008069;
+  --wa-on-bar: #ffffff;
+  --wa-tick: #53bdeb;
+  --wa-shadow: 0 1px 0.5px rgba(11, 20, 26, 0.13);
+  background: var(--wa-wall);
+  color: var(--wa-ink);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+.dark .wa {
+  --wa-wall: #0b141a;
+  --wa-panel: #111b21;
+  --wa-raised: #202c33;
+  --wa-ink: #e9edef;
+  --wa-muted: #8696a0;
+  --wa-line: #222d34;
+  --wa-edge: #667781;
+  --wa-track: #374248;
+  --wa-accent: #00a884;
+  --wa-accent-hover: #06cf9c;
+  --wa-on-accent: #111b21;
+  --wa-bubble: #005c4b;
+  --wa-bar: #202c33;
+  --wa-on-bar: #e9edef;
+  --wa-shadow: 0 1px 0.5px rgba(0, 0, 0, 0.5);
+}
+
+/* The page behind the header and footer too, without the site's colour
+   fields, which would show through as purple and pink. */
+body:has(.wa) {
+  background: #efeae2;
+}
+.dark body:has(.wa) {
+  background: #0b141a;
+}
+body:has(.wa)::before {
+  display: none;
+}
+
+.wa :focus-visible {
+  outline-color: var(--wa-accent);
+}
+
+/* Shared pieces shown inside the page (the wait panel, the review box) turn
+   into plain WhatsApp panels: no blur, no sheen, the page's font. */
+.wa .glass,
+.wa .glass-strong {
+  background: var(--wa-panel);
+  backdrop-filter: none;
+  border-color: var(--wa-line);
+  box-shadow: var(--wa-shadow);
+}
+.wa .glass-sheen::after {
+  display: none;
+}
+.wa .font-display {
+  font-family: inherit;
+  letter-spacing: normal;
+}
+
+/* A sent message: the green bubble with its little tail on the right. */
+.wa-out {
+  position: relative;
+  background: var(--wa-bubble);
+  border-radius: 0.5rem 0 0.5rem 0.5rem;
+  box-shadow: var(--wa-shadow);
+}
+.wa-out::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: -8px;
+  width: 8px;
+  height: 13px;
+  background: var(--wa-bubble);
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+
+/* The inside of a chat: the wallpaper with a faint dotted texture, so a
+   drawn conversation stands apart from the plain page around it. */
+.wa-chat {
+  background-color: var(--wa-wall);
+  background-image: radial-gradient(rgba(84, 101, 111, 0.16) 1px, transparent 1.5px);
+  background-size: 14px 14px;
+}
+.dark .wa-chat {
+  background-image: radial-gradient(rgba(134, 150, 160, 0.14) 1px, transparent 1.5px);
+}
+
+/* Sliders with a thumb big enough for a thumb. The green part shows how far
+   along it is, from --fill set on the element. */
+.wa-range {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 2.75rem;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+.wa-range:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.wa-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    var(--wa-accent) var(--fill, 0%),
+    var(--wa-track) var(--fill, 0%)
+  );
+}
+.wa-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  margin-top: -10px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--wa-accent);
+  box-shadow: var(--wa-shadow);
+}
+.wa-range::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--wa-track);
+}
+.wa-range::-moz-range-progress {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--wa-accent);
+}
+.wa-range::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--wa-accent);
+}
+.wa-range:focus-visible {
+  outline: 2px solid var(--wa-accent);
+  outline-offset: 2px;
+}
+
+/* An on and off switch, as in WhatsApp's settings. */
+.wa-switch {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  flex-shrink: 0;
+  width: 2.75rem;
+  height: 1.5rem;
+  border-radius: 9999px;
+  background: var(--wa-edge);
+  cursor: pointer;
+  transition: background-color 200ms ease-out;
+}
+.wa-switch::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--wa-panel);
+  transition: transform 200ms ease-out;
+}
+.wa-switch:checked {
+  background: var(--wa-accent);
+}
+.wa-switch:checked::before {
+  transform: translateX(1.25rem);
+}
+.wa-switch:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* The one thing that moves: the ready panel comes in like a new message. */
+@keyframes wa-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.wa-arrive {
+  animation: wa-arrive 200ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wa-arrive {
+    animation: none;
+  }
+  .wa-switch,
+  .wa-switch::before {
+    transition: none;
+  }
+}
