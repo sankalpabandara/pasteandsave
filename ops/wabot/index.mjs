@@ -146,6 +146,11 @@ async function connect() {
     // The short first sync stays on: Baileys learns WhatsApp's newer user
     // ids (LIDs) from it, and without them group sends become unreliable.
     syncFullHistory: false,
+    // While linking, the connection waits this long on each of WhatsApp's
+    // link references before moving to the next. The default (20 s each,
+    // about 2.5 minutes in all) left too little time to read a pairing code
+    // and type it on the phone.
+    qrTimeout: 90_000,
     cachedGroupMetadata: async (jid) => {
       const hit = groupCache.get(jid);
       return hit && Date.now() - hit.at < 5 * 60 * 1000 ? hit.meta : undefined;
@@ -195,6 +200,21 @@ async function connect() {
     if (connection === "close") {
       const code = lastDisconnect?.error?.output?.statusCode;
       setStatus({ ready: false, reason: `disconnected ${code ?? ""}`.trim() });
+      if (!socket.authState.creds.registered && code !== DisconnectReason.restartRequired) {
+        // Linking never finished: a pairing code ran out unused. The half
+        // made session now fails to log in (WhatsApp answers 401, which looks
+        // like a log out), so it is cleared and a fresh code asked for.
+        await fsp.rm(AUTH_DIR, { recursive: true, force: true }).catch(() => {});
+        await fsp.mkdir(AUTH_DIR, { recursive: true, mode: 0o700 }).catch(() => {});
+        if (BOT_NUMBER && pairingTries >= MAX_PAIRING_TRIES) {
+          setStatus({ ready: false, reason: "not linked" });
+          log(`no pairing code was used after ${MAX_PAIRING_TRIES} tries; restart the bot for more`);
+          return;
+        }
+        log("not linked yet, starting a fresh link");
+        setTimeout(() => void connect().catch((err) => log("reconnect failed:", err?.message || err)), 2000);
+        return;
+      }
       if (code === DisconnectReason.loggedOut) {
         // The phone removed this device. The saved session is useless now;
         // linking again needs a person, so stop here and say so.
