@@ -15,6 +15,7 @@ import DownloadWait from "@/components/ads/DownloadWait";
 import ReviewPrompt from "@/components/ReviewPrompt";
 import { StickerIcon, type StickerIconName } from "@/components/StickerIcons";
 import { browserStore, takeReviewTurn } from "@/lib/review";
+import { canRecordClips, recordClip, routeSound, worthRecording, type SoundRoute } from "@/lib/clip-recorder";
 import type { DownloaderText } from "@/i18n";
 import {
   apiError,
@@ -47,7 +48,7 @@ type StickerCode = { code: string; invite: string; expiresAt: number };
 
 type Stage =
   | { kind: "idle" }
-  | { kind: "uploading" | "starting" | "downloading" | "converting"; percent: number }
+  | { kind: "cutting" | "uploading" | "starting" | "downloading" | "converting"; percent: number }
   | { kind: "error"; message: string }
   | { kind: "done"; jobId: string; sticker: StickerCode | null; limitedUntil: number | null };
 
@@ -111,6 +112,8 @@ function parseClock(text: string): number | null {
 
 function stageLabel(stage: Stage): string {
   switch (stage.kind) {
+    case "cutting":
+      return `Cutting your clip, ${Math.round(stage.percent)}%`;
     case "uploading":
       return `Sending your video, ${Math.round(stage.percent)}%`;
     case "starting":
@@ -190,7 +193,14 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
   const xhrRef = useRef<XMLHttpRequest | null>(null);
   const { gate, armDownload } = useAdGate();
 
+  // The preview's sound, routed so a clip can be recorded with it.
+  const soundRef = useRef<SoundRoute | null>(null);
+  // Counts up whenever running work is cancelled, so a recording that
+  // finishes after the visitor moved on is not sent.
+  const runRef = useRef(0);
+
   const busy =
+    stage.kind === "cutting" ||
     stage.kind === "uploading" ||
     stage.kind === "starting" ||
     stage.kind === "downloading" ||
@@ -207,6 +217,7 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
     return () => {
       sourceRef.current?.close();
       xhrRef.current?.abort();
+      void soundRef.current?.context.close().catch(() => {});
     };
   }, []);
 
@@ -222,6 +233,7 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
   }
 
   function cancelRunning() {
+    runRef.current += 1;
     sourceRef.current?.close();
     sourceRef.current = null;
     xhrRef.current?.abort();
@@ -418,20 +430,55 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
     }
   }
 
-  function makeFromFile() {
+  /**
+   * A big video has its clip cut here first, so only those seconds are sent
+   * (about 1 MB instead of the whole file). Anything that goes wrong on the
+   * way sends the whole file, as before.
+   */
+  async function makeFromFile(route: SoundRoute | null) {
     if (!file) return;
-    setStage({ kind: "uploading", percent: 0 });
-    const params = new URLSearchParams({
+    const run = runRef.current;
+    if (route) {
+      setStage({ kind: "cutting", percent: 0 });
+      stopAtRef.current = null;
+      let shown = -1;
+      const clip = await recordClip({
+        route,
+        start,
+        length,
+        square,
+        cropAt,
+        name: file.name,
+        onProgress: (share) => {
+          // In steps of 5%, so the page is not drawn again on every frame.
+          const step = Math.floor(share * 20) * 5;
+          if (step !== shown) {
+            shown = step;
+            setStage({ kind: "cutting", percent: step });
+          }
+        },
+      });
+      if (run !== runRef.current) return;
+      // The recording starts where the clip starts and is already the shape
+      // of the sticker, so the server only makes the sticker from it.
+      if (clip) return send(clip.file, { start: "0", length: String(length), square: square ? "1" : "0" });
+    }
+    send(file, {
       start: String(start),
       length: String(length),
       square: square ? "1" : "0",
       crop: String(Math.round(cropAt * 1000) / 1000),
-      name: file.name,
     });
+  }
+
+  function send(body: File, clip: Record<string, string>) {
+    if (!file) return;
+    setStage({ kind: "uploading", percent: 0 });
+    const params = new URLSearchParams({ ...clip, name: file.name });
     const xhr = new XMLHttpRequest();
     xhrRef.current = xhr;
     xhr.open("POST", `/api/sticker/upload?${params}`);
-    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+    xhr.setRequestHeader("Content-Type", body.type || "application/octet-stream");
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) setStage({ kind: "uploading", percent: (e.loaded / e.total) * 100 });
     };
@@ -454,14 +501,21 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
       xhrRef.current = null;
       setStage({ kind: "error", message: t.serverUnreachable });
     };
-    xhr.send(file);
+    xhr.send(body);
   }
 
   function makeClip() {
     if (busy || !ready) return;
     setError(null);
+    // Routed here, inside the tap, because phones only start sound in one.
+    const video = videoRef.current;
+    const route =
+      source === "file" && file && video && canRecordClips() && worthRecording(file.size, length)
+        ? routeSound(video, soundRef.current)
+        : null;
+    if (route) soundRef.current = route;
     // Gate resolves at once if the interstitial was shown a moment ago.
-    void gate().then(() => (source === "link" ? makeFromLink() : makeFromFile()));
+    void gate().then(() => (source === "link" ? makeFromLink() : makeFromFile(route)));
   }
 
   function startOver() {
@@ -704,7 +758,7 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
             <video
               ref={videoRef}
               src={fileUrl}
-              controls
+              controls={stage.kind !== "cutting"}
               playsInline
               preload="metadata"
               className="block max-h-[60vh] w-auto max-w-full"
@@ -715,6 +769,11 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
                 if (!Number.isFinite(v.duration)) {
                   setError("This video could not be read here. Try another video, or save it again on your phone first.");
                 }
+              }}
+              onPlay={() => {
+                // A phone can put the sound to sleep after the screen locks;
+                // the preview's sound runs through it once a clip was cut.
+                if (soundRef.current?.context.state === "suspended") void soundRef.current.context.resume().catch(() => {});
               }}
               onTimeUpdate={(e) => {
                 const stopAt = stopAtRef.current;

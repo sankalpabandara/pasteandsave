@@ -463,29 +463,34 @@ async function makeStickerFiles(
   label: string,
 ): Promise<Job["sticker"]> {
   try {
-    const webpPath = path.join(workDir, "sticker.webp");
-    let webp: Buffer | null = null;
-    for (const step of WEBP_LADDER) {
-      if (!(await runFfmpeg(webpArgs(clipPath, webpPath, step), webpPath, track, label, "webp"))) return undefined;
-      if ((await fsp.stat(webpPath)).size <= WEBP_MAX_BYTES) {
-        webp = await fsp.readFile(webpPath);
-        break;
+    // The picture and the sound are made at the same time, which saves the
+    // sound's second or so from every sticker.
+    const picture = (async () => {
+      const webpPath = path.join(workDir, "sticker.webp");
+      for (const step of WEBP_LADDER) {
+        if (!(await runFfmpeg(webpArgs(clipPath, webpPath, step), webpPath, track, label, "webp"))) return null;
+        if ((await fsp.stat(webpPath)).size <= WEBP_MAX_BYTES) return fsp.readFile(webpPath);
       }
-    }
-    if (!webp) {
       console.error(`[${label}] webp still over ${WEBP_MAX_BYTES} bytes at the lowest quality`);
-      return undefined;
-    }
+      return null;
+    })();
 
     // A video with no sound fails the first pass, which is expected, so that
-    // one is not logged; the sticker is then sent without sound.
-    const middle = path.join(workDir, "sound-stereo.ogg");
-    const oggPath = path.join(workDir, "sound.ogg");
-    const [first, second] = opusArgs(clipPath, middle, oggPath, seconds);
-    let ogg: Buffer | null = null;
-    if (await runFfmpeg(first, middle, track, label, "sound", true)) {
-      if (await runFfmpeg(second, oggPath, track, label, "sound")) ogg = await fsp.readFile(oggPath);
-    }
+    // one is not logged; the sticker is then sent without sound. Only the
+    // picture's ffmpeg is handed to the job's stop button: the sound takes
+    // under a second, and runFfmpeg's own time limit still covers it.
+    const sound = (async () => {
+      const middle = path.join(workDir, "sound-stereo.ogg");
+      const oggPath = path.join(workDir, "sound.ogg");
+      const [first, second] = opusArgs(clipPath, middle, oggPath, seconds);
+      const untracked = () => {};
+      if (!(await runFfmpeg(first, middle, untracked, label, "sound", true))) return null;
+      if (!(await runFfmpeg(second, oggPath, untracked, label, "sound"))) return null;
+      return fsp.readFile(oggPath);
+    })();
+
+    const [webp, ogg] = await Promise.all([picture, sound]);
+    if (!webp) return undefined;
 
     const saved = await saveStickerCode({ webp: withStickerExif(webp), ogg });
     if (!saved) {
