@@ -114,7 +114,9 @@ const TAB_ON = "bg-violet-600 text-white";
 const TAB_OFF = "text-neutral-600 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-white/5";
 
 export default function StickerMaker({ text: t }: { text: DownloaderText }) {
-  const [source, setSource] = useState<Source>("link");
+  // A video from the phone comes first: most people make a sticker from
+  // something they already saved. A link is the second way in.
+  const [source, setSource] = useState<Source>("file");
 
   // A link and what the lookup found behind it.
   const [url, setUrl] = useState("");
@@ -462,22 +464,22 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
           <button
             type="button"
             role="tab"
-            aria-selected={source === "link"}
-            onClick={() => switchSource("link")}
-            disabled={busy}
-            className={`${TAB} ${source === "link" ? TAB_ON : TAB_OFF}`}
-          >
-            Paste a link
-          </button>
-          <button
-            type="button"
-            role="tab"
             aria-selected={source === "file"}
             onClick={() => switchSource("file")}
             disabled={busy}
             className={`${TAB} ${source === "file" ? TAB_ON : TAB_OFF}`}
           >
             Video from your phone
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={source === "link"}
+            onClick={() => switchSource("link")}
+            disabled={busy}
+            className={`${TAB} ${source === "link" ? TAB_ON : TAB_OFF}`}
+          >
+            Paste a link
           </button>
         </div>
 

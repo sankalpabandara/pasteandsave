@@ -27,7 +27,7 @@ export const AUDIO_STICKER_META = {
 export const AUDIO_STICKER_HERO = {
   h1: "WhatsApp Audio Sticker Maker",
   tagline:
-    "Paste a link or choose a video, pick the few seconds you want, and get a WhatsApp sticker that plays its sound.",
+    "Choose a video from your phone or paste a link, pick the few seconds you want, and get a WhatsApp sticker that plays its sound.",
   answer:
     "WhatsApp stickers can play sound now. This page cuts the exact moment you want from a TikTok, Reel, YouTube video or a clip on your phone and turns it into a sticker with sound, up to 10 seconds long. You get a short code, send it in our WhatsApp group, and our bot answers with your finished sticker. Add it to your favourites and use it in any chat.",
 };
@@ -36,7 +36,7 @@ export const AUDIO_STICKER_HERO = {
 export const AUDIO_STICKER_STEPS: { title: string; body: string }[] = [
   {
     title: "Pick the moment",
-    body: "Paste a link or choose a video from your phone. Set where the sticker starts and how long it runs, then tap Make sticker.",
+    body: "Choose a video from your phone, or paste a link. Set where the sticker starts and how long it runs, then tap Make sticker.",
   },
   {
     title: "Send the code",
@@ -66,8 +66,8 @@ export const AUDIO_STICKER_GUIDE: GuideSection[] = [
       "A sound sticker is a short moving sticker that plays a few seconds of audio when someone taps it. The hard part is getting the right few seconds, in the right shape, with the sound still in it, and then into WhatsApp as a sticker. This page does all of it.",
     ],
     steps: [
-      "Copy the link of the TikTok, Instagram Reel, Facebook video or YouTube Short you want, or keep a video on your phone ready.",
-      "Paste the link above, or tap Choose video. Move the start slider to the line you want and set the length. Two to six seconds works best.",
+      "Keep the video ready on your phone, or copy the link of the TikTok, Instagram Reel, Facebook video or YouTube Short you want.",
+      "Tap Choose video above, or switch to Paste a link. Move the start slider to the line you want and set the length. Two to six seconds works best.",
       "Tap Make sticker. After a few seconds you get a code that starts with PASTEANDSAVE.",
       "Tap the code to copy it, then tap Open the WhatsApp group. Join the group if it is your first time.",
       "Paste the code in the group as a message and send it. Our bot answers with your sticker, sound included.",
@@ -173,7 +173,7 @@ export const AUDIO_STICKER_GUIDE: GuideSection[] = [
 export const AUDIO_STICKER_FAQS: { q: string; a: string }[] = [
   {
     q: "Is this audio sticker maker free?",
-    a: "Yes. Paste a link or choose a video, pick the moment, and send the code in our group. There is no account and nothing to install.",
+    a: "Yes. Choose a video or paste a link, pick the moment, and send the code in our group. There is no account and nothing to install.",
   },
   {
     q: "How does the code work?",
