@@ -282,7 +282,7 @@ export default function StickerPage({ content: c }: { content: StickerPageConten
 
         <AdSlot slot="toolBottom" className="px-4 pb-10" label={dict.ads.label} />
       </main>
-      <Footer />
+      <Footer path={c.path} />
     </>
   );
 }

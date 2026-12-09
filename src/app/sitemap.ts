@@ -6,24 +6,44 @@ import { LOCALES, isTranslatedPath, localePath } from "@/lib/i18n";
 
 const base = SITE_URL.replace(/\/$/, "");
 
+/**
+ * When each kind of page last changed in a way a reader would notice. These
+ * are real dates, not the time of the build: a date that moves on every
+ * deploy tells Google every page changed every time, and it stops trusting
+ * the field for the whole site. Change a date here when the page's content
+ * changes, not when code around it does.
+ */
+const CHANGED = {
+  home: new Date("2026-12-04T00:00:00Z"),
+  tools: new Date("2026-11-29T00:00:00Z"),
+  stickers: new Date("2026-12-09T00:00:00Z"),
+  extension: new Date("2026-11-28T00:00:00Z"),
+  supportedSites: new Date("2026-11-28T00:00:00Z"),
+  legal: new Date("2026-11-25T00:00:00Z"),
+};
+
 /** Every language's address for a translated page, so each is listed and linked to the others. */
 function languages(path: string): Record<string, string> {
   return Object.fromEntries(LOCALES.map((l) => [l, `${base}${localePath(l, path)}`]));
 }
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const now = new Date();
   const pages: {
     path: string;
     priority: number;
     changeFrequency: "weekly" | "monthly" | "yearly";
-    lastModified?: Date;
+    lastModified: Date;
     images?: string[];
   }[] = [
-    { path: "/", priority: 1, changeFrequency: "weekly" },
-    ...TOOL_PAGES.map((t) => ({ path: `/${t.slug}`, priority: 0.9, changeFrequency: "weekly" as const })),
-    { path: "/whatsapp-audio-sticker-maker", priority: 0.9, changeFrequency: "weekly" },
-    { path: "/whatsapp-voice-sticker-maker", priority: 0.9, changeFrequency: "weekly" },
+    { path: "/", priority: 1, changeFrequency: "weekly", lastModified: CHANGED.home },
+    ...TOOL_PAGES.map((t) => ({
+      path: `/${t.slug}`,
+      priority: 0.9,
+      changeFrequency: "weekly" as const,
+      lastModified: CHANGED.tools,
+    })),
+    { path: "/whatsapp-audio-sticker-maker", priority: 0.9, changeFrequency: "weekly", lastModified: CHANGED.stickers },
+    { path: "/whatsapp-voice-sticker-maker", priority: 0.9, changeFrequency: "weekly", lastModified: CHANGED.stickers },
     {
       path: "/blog",
       priority: 0.8,
@@ -37,13 +57,13 @@ export default function sitemap(): MetadataRoute.Sitemap {
       lastModified: new Date(p.updated),
       images: postImages(p).map((img) => `${base}${img.src}`),
     })),
-    { path: "/extension", priority: 0.8, changeFrequency: "monthly" },
-    { path: "/supported-sites", priority: 0.8, changeFrequency: "monthly" },
-    { path: "/terms", priority: 0.2, changeFrequency: "yearly" },
-    { path: "/privacy", priority: 0.2, changeFrequency: "yearly" },
+    { path: "/extension", priority: 0.8, changeFrequency: "monthly", lastModified: CHANGED.extension },
+    { path: "/supported-sites", priority: 0.8, changeFrequency: "monthly", lastModified: CHANGED.supportedSites },
+    { path: "/terms", priority: 0.2, changeFrequency: "yearly", lastModified: CHANGED.legal },
+    { path: "/privacy", priority: 0.2, changeFrequency: "yearly", lastModified: CHANGED.legal },
   ];
 
-  return pages.flatMap(({ path, priority, changeFrequency, lastModified = now, images }) => {
+  return pages.flatMap(({ path, priority, changeFrequency, lastModified, images }) => {
     if (!isTranslatedPath(path)) {
       return [{ url: path === "/" ? SITE_URL : `${base}${path}`, lastModified, changeFrequency, priority, images }];
     }

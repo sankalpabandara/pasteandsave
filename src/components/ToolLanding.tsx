@@ -217,7 +217,7 @@ export default function ToolLanding({ tool, locale = "en" }: { tool: ToolPage; l
 
         <AdSlot slot="toolBottom" className="px-4 pb-10" label={dict.ads.label} />
       </main>
-      <Footer />
+      <Footer path={path} />
     </>
   );
 }

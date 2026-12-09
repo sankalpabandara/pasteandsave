@@ -1,13 +1,20 @@
 import Link from "next/link";
 import Logo from "./Logo";
 import { TOOL_PAGES } from "@/lib/seo-pages";
-import { linkFor } from "@/lib/i18n";
+import LanguageLinks from "./LanguageLinks";
+import { LOCALES, LOCALE_NAMES, linkFor, localeHref } from "@/lib/i18n";
 import { getLocale } from "@/i18n/server";
 import { getDict, toolName } from "@/i18n";
 
-export default async function Footer() {
+/**
+ * @param path the page's address in English, like the header's, so the
+ * language links lead to the same page in each language when it has one.
+ */
+export default async function Footer({ path = "/" }: { path?: string }) {
   const locale = await getLocale();
-  const t = getDict(locale).footer;
+  const dict = getDict(locale);
+  const t = dict.footer;
+  const languages = LOCALES.map((l) => ({ locale: l, name: LOCALE_NAMES[l], href: localeHref(l, path) }));
   const half = Math.ceil(TOOL_PAGES.length / 2);
   const toolLink = (slug: string) => (
     <li key={slug}>
@@ -74,7 +81,8 @@ export default async function Footer() {
           </div>
         </div>
         <div className="mt-8 border-t border-black/5 pt-6 text-center text-xs text-neutral-500 dark:border-white/10 dark:text-neutral-400">
-          <p>{t.disclaimer}</p>
+          <LanguageLinks current={locale} options={languages} label={dict.nav.language} />
+          <p className="mt-4">{t.disclaimer}</p>
           <p className="mt-2">&copy; {new Date().getFullYear()} PasteAndSave</p>
           {/* Required by the CC BY 4.0 licence of the database that picks a
               visitor's language from their country (src/lib/geoip.ts). */}

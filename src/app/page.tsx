@@ -145,7 +145,7 @@ export default async function Home() {
         <Faq />
         <AdSlot slot="homeBottom" className="px-4 pb-10" label={dict.ads.label} />
       </main>
-      <Footer />
+      <Footer path="/" />
     </>
   );
 }
