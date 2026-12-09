@@ -13,7 +13,7 @@ export const AUDIO_STICKER_PATH = `/${AUDIO_STICKER_SLUG}`;
 export const AUDIO_STICKER_META = {
   title: "WhatsApp Audio Sticker Maker: Make Stickers With Sound",
   description:
-    "Make a WhatsApp sticker with sound from a TikTok, Reel, YouTube clip or a video on your phone. Pick the moment, send the code in our group, and get your sticker.",
+    "Make a WhatsApp sticker with sound from a TikTok, Reel, YouTube clip or a video on your phone. Keep its sound or dub your own voice. Free, no app to install.",
   keywords: [
     "whatsapp audio sticker maker",
     "whatsapp sound sticker",
@@ -21,21 +21,25 @@ export const AUDIO_STICKER_META = {
     "whatsapp stickers with sound",
     "audio sticker whatsapp",
     "sound sticker maker online",
+    "whatsapp sticker with own voice",
+    "dub whatsapp sticker",
+    "tiktok to whatsapp sticker",
+    "video to whatsapp sticker with sound",
   ],
 };
 
 export const AUDIO_STICKER_HERO = {
   h1: "WhatsApp Audio Sticker Maker",
   tagline:
-    "Choose a video from your phone or paste a link, pick the few seconds you want, and get a WhatsApp sticker that plays its sound.",
+    "Choose a video from your phone or paste a link, pick the few seconds you want, and get a WhatsApp sticker that plays its sound. Or dub it with your own voice.",
 };
 
 /** The very short steps right under the tool, for anyone to follow at a glance. */
 export const AUDIO_STICKER_QUICK_STEPS: string[] = [
   "Choose a video, or paste a link.",
   "Pick the part you want.",
-  "Tap Make sticker.",
-  "Copy your code.",
+  "Keep its sound, or add your voice.",
+  "Tap Make sticker and copy the code.",
   "Send it in our WhatsApp group.",
   "Get your sticker with sound.",
 ];
@@ -44,7 +48,7 @@ export const AUDIO_STICKER_QUICK_STEPS: string[] = [
 export const AUDIO_STICKER_STEPS: { title: string; body: string }[] = [
   {
     title: "Pick the moment",
-    body: "Choose a video from your phone, or paste a link. Set where the sticker starts and how long it runs, then tap Make sticker.",
+    body: "Choose a video from your phone, or paste a link. Set where the sticker starts and how long it runs. Keep the clip's sound, or tap Your voice under Sound to dub it. Then tap Make sticker.",
   },
   {
     title: "Send the code",
@@ -76,10 +80,20 @@ export const AUDIO_STICKER_GUIDE: GuideSection[] = [
     steps: [
       "Keep the video ready on your phone, or copy the link of the TikTok, Instagram Reel, Facebook video or YouTube Short you want.",
       "Tap Choose video above, or switch to Paste a link. Move the start slider to the line you want and set the length. Two to six seconds works best.",
+      "Under Sound, keep the clip's own sound, or tap Your voice to record yourself or choose an audio file.",
       "Tap Make sticker. After a few seconds you get a code that starts with PASTEANDSAVE.",
       "Tap the code to copy it, then tap Open the WhatsApp group. Join the group if it is your first time.",
       "Paste the code in the group as a message and send it. Our bot answers with your sticker, sound included.",
       "Tap the sticker and add it to your favourites. It is now yours to send in any chat.",
+    ],
+  },
+  {
+    id: "dub",
+    heading: "How to dub a WhatsApp sticker with your own voice",
+    paragraphs: [
+      "Dubbing a sticker means putting your voice where the clip's sound was. Anyone can do it here, from a first timer to someone who makes stickers every day. Speak over a funny clip, add a joke to a pet video, or give a silent animation a voice.",
+      "Under Sound, tap Your voice. Tap Record your voice and allow the microphone when your phone asks. After a count of three the clip plays without its sound and you speak over it. Tap Stop when you are done, then tap Preview to hear your voice with the clip. If the timing is off, tap Record again.",
+      "You can also choose an audio file from your phone, such as a voice note, a recording or a song. Turn on Keep the clip's own sound quietly if you want the original to play softly under your voice. There is a page just for this, the WhatsApp voice sticker maker, with a longer guide.",
     ],
   },
   {
@@ -201,7 +215,15 @@ export const AUDIO_STICKER_FAQS: { q: string; a: string }[] = [
   },
   {
     q: "Can I add my own voice to a sticker?",
-    a: "Yes. In WhatsApp's sticker editor, tap the sound button and choose Add sound, then record a voice note. You can also choose an audio file saved on your phone.",
+    a: "Yes. Under Sound on this page, tap Your voice, then record yourself or choose an audio file. Make the sticker, send the code in our group, and the sticker you get back speaks in your voice. WhatsApp's own sticker editor can also add a voice note in its beta.",
+  },
+  {
+    q: "Can I keep the original sound and add my voice too?",
+    a: "Yes. After you add your voice, turn on Keep the clip's own sound quietly. Your voice stays clear and the original plays softly underneath. A clip with no sound simply gets your voice.",
+  },
+  {
+    q: "Which audio files can I dub with?",
+    a: "Most audio files work, including MP3, M4A, WAV, OGG, OPUS, AAC and AMR, up to 8 MB. Only the first 11 seconds are used. A video file also works, and its sound is taken.",
   },
   {
     q: "Which videos can I make a sticker from?",

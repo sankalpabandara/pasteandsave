@@ -35,6 +35,8 @@ import {
   WEBP_LADDER,
   WEBP_MAX_BYTES,
   clipArgs,
+  dubArgs,
+  dubNormalizeArgs,
   opusArgs,
   stickerFilename,
   webpArgs,
@@ -224,6 +226,9 @@ export function finalizeJob(id: string) {
   cleanupJob(id);
 }
 
+/** A dub taken from sticker-dubs: its WAV file, and the folder to delete once it is moved. */
+export type ClaimedDub = { file: string; dir: string };
+
 // owner is who asked, the visitor's address, so one person cannot hold every
 // download slot. Optional so callers with no visitor behind them still work.
 type StartJobOptions = { owner?: string } & (
@@ -235,6 +240,8 @@ type StartJobOptions = { owner?: string } & (
       hasAudio?: boolean;
       /** Set by the sound sticker maker: the saved video is cut down to this clip. */
       clip?: StickerClip;
+      /** With a clip: the visitor's voice (see sticker-dubs) to put on it, already claimed. */
+      dub?: ClaimedDub;
     }
   | {
       mode: "audio";
@@ -422,6 +429,56 @@ function makeClip(
 }
 
 /**
+ * Turns what a visitor sent as their voice (any recording or audio file) into
+ * the plain WAV the dub step reads. false when it is not sound ffmpeg can read.
+ */
+export function makeDubWav(input: string, output: string): Promise<boolean> {
+  return runFfmpeg(dubNormalizeArgs(input, output), output, () => {}, "dub", "normalize", true);
+}
+
+const DUB_FAILED = "Your voice could not be put on the clip. Record it again and try once more.";
+
+/** Moves a claimed dub into the job's own folder, so it is cleaned up with the job. */
+function adoptDub(dub: ClaimedDub, tmpDir: string): string | null {
+  const target = path.join(tmpDir, "dub.wav");
+  try {
+    fs.renameSync(dub.file, target);
+    return target;
+  } catch {
+    return null;
+  } finally {
+    fs.rm(dub.dir, { recursive: true, force: true }, () => {});
+  }
+}
+
+/**
+ * Puts the visitor's voice on a finished clip, in place. With keepOriginal the
+ * clip's own sound stays quietly underneath; a clip that has none cannot be
+ * mixed, so that is tried again as the voice alone.
+ */
+async function applyDub(
+  clipPath: string,
+  dubPath: string,
+  seconds: number,
+  keepOriginal: boolean,
+  track: (child: ChildProcess | null) => void,
+  label: string,
+): Promise<boolean> {
+  const dubbed = path.join(path.dirname(clipPath), "dubbed.mp4");
+  let ok = await runFfmpeg(dubArgs(clipPath, dubPath, dubbed, seconds, keepOriginal), dubbed, track, label, "dub", keepOriginal);
+  if (!ok && keepOriginal) {
+    ok = await runFfmpeg(dubArgs(clipPath, dubPath, dubbed, seconds, false), dubbed, track, label, "dub");
+  }
+  if (!ok) return false;
+  try {
+    await fsp.rename(dubbed, clipPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Makes the two files our WhatsApp bot sends, from a finished clip, and files
  * them under a code. Only while the bot is linked and running: otherwise
  * there is nobody to send the code to, and the visitor gets the MP4 alone.
@@ -514,6 +571,7 @@ export async function startUploadClipJob(opts: {
   inputPath: string;
   title: string;
   clip: StickerClip;
+  dub?: ClaimedDub;
 }): Promise<string> {
   const { id, job, tmpDir, releaseOnce } = openJob(opts.owner);
   const input = path.join(tmpDir, "upload");
@@ -523,6 +581,12 @@ export async function startUploadClipJob(opts: {
     releaseOnce();
     cleanupJob(id);
     throw err;
+  }
+  const dubPath = opts.dub ? adoptDub(opts.dub, tmpDir) : null;
+  if (opts.dub && !dubPath) {
+    releaseOnce();
+    cleanupJob(id);
+    throw new Error("the dub could not be moved");
   }
   job.status = "converting";
   let current: ChildProcess | null = null;
@@ -534,8 +598,16 @@ export async function startUploadClipJob(opts: {
   void (async () => {
     const output = path.join(tmpDir, CLIP_NAME);
     const track = (c: ChildProcess | null) => (current = c);
-    const made = await makeClip(input, output, opts.clip, track, `job ${id}`);
+    let made = await makeClip(input, output, opts.clip, track, `job ${id}`);
     fsp.rm(input, { force: true }).catch(() => {});
+    let dubFailed = false;
+    if (made && dubPath && job.status !== "error") {
+      made = await applyDub(output, dubPath, opts.clip.length, opts.clip.keepOriginal === true, track, `job ${id}`);
+      dubFailed = !made;
+      // The voice is in the clip now, or was not wanted. Either way the
+      // recording itself is not kept.
+      fsp.rm(dubPath, { force: true }).catch(() => {});
+    }
     if (made && job.status !== "error") {
       Object.assign(job, await makeWhatsAppSticker(output, tmpDir, opts.clip.length, opts.owner, track, `job ${id}`));
     }
@@ -548,7 +620,7 @@ export async function startUploadClipJob(opts: {
         job.status = "done";
       } else {
         job.status = "error";
-        job.error = CLIP_FAILED;
+        job.error = dubFailed ? DUB_FAILED : CLIP_FAILED;
       }
     }
     if (job.status === "error") fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
@@ -559,6 +631,12 @@ export async function startUploadClipJob(opts: {
 
 export function startJob(opts: StartJobOptions): string {
   const { id, job, tmpDir, releaseOnce } = openJob(opts.owner);
+  // The visitor's voice stays in its own folder, not this job's: a retry
+  // clears the job's folder, and the output picker below takes the first file
+  // in it, and the voice must be neither deleted by the one nor picked by the
+  // other. The folder is removed when the job ends, whichever way it ends.
+  const claimedDub = opts.mode === "video" ? opts.dub : undefined;
+  const dubPath = claimedDub?.file ?? null;
 
   const outputTemplate = path.join(tmpDir, "file.%(ext)s");
   // The same YouTube hardening the lookup uses: without matching player
@@ -707,6 +785,7 @@ export function startJob(opts: StartJobOptions): string {
 
   const finish = () => {
     clearTimeout(killTimer);
+    if (claimedDub) fs.rm(claimedDub.dir, { recursive: true, force: true }, () => {});
     releaseOnce();
   };
 
@@ -972,7 +1051,12 @@ export function startJob(opts: StartJobOptions): string {
           job.status = "converting";
           const clipPath = path.join(tmpDir, CLIP_NAME);
           const track = (c: ChildProcess | null) => (current = c);
-          const made = await makeClip(filePath, clipPath, opts.clip, track, `job ${id}`);
+          let made = await makeClip(filePath, clipPath, opts.clip, track, `job ${id}`);
+          let dubFailed = false;
+          if (made && dubPath && (job.status as JobStatus) !== "error") {
+            made = await applyDub(clipPath, dubPath, opts.clip.length, opts.clip.keepOriginal === true, track, `job ${id}`);
+            dubFailed = !made;
+          }
           if (made && (job.status as JobStatus) !== "error") {
             fsp.rm(filePath, { force: true }).catch(() => {});
             Object.assign(job, await makeWhatsAppSticker(clipPath, tmpDir, opts.clip.length, opts.owner, track, `job ${id}`));
@@ -983,7 +1067,7 @@ export function startJob(opts: StartJobOptions): string {
           if (stopped || !made) {
             if (!stopped) {
               job.status = "error";
-              job.error = CLIP_FAILED;
+              job.error = dubFailed ? DUB_FAILED : CLIP_FAILED;
             }
             fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
             finish();

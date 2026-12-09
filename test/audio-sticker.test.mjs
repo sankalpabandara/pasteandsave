@@ -19,6 +19,7 @@ import {
   stickerFilename,
 } from "../src/lib/sticker-clip.ts";
 import * as guide from "../src/content/audio-sticker-guide.ts";
+import * as voice from "../src/content/voice-sticker-guide.ts";
 import { sitePaths } from "../src/lib/site-paths.ts";
 
 test("clip settings in range are kept, rounded to a hundredth", () => {
@@ -222,12 +223,23 @@ const pageText = [
     // Section ids are anchors in the address, like the slug, not words on the page.
     guide.AUDIO_STICKER_GUIDE.map(({ id: _id, ...words }) => words),
     guide.AUDIO_STICKER_FAQS,
+    // The voice page, which has its own words.
+    voice.VOICE_STICKER_META.title,
+    voice.VOICE_STICKER_META.description,
+    voice.VOICE_STICKER_HERO,
+    voice.VOICE_STICKER_QUICK_STEPS,
+    voice.VOICE_STICKER_STEPS,
+    voice.VOICE_STICKER_GUIDE.map(({ id: _id, ...words }) => words),
+    voice.VOICE_STICKER_FAQS,
   ]),
   // The words written straight into the page and its parts.
   ...[
     ["src", "components", "StickerMaker.tsx"],
     ["src", "components", "StickerChatPreview.tsx"],
+    ["src", "components", "StickerPage.tsx"],
+    ["src", "components", "VoiceDub.tsx"],
     ["src", "app", "whatsapp-audio-sticker-maker", "page.tsx"],
+    ["src", "app", "whatsapp-voice-sticker-maker", "page.tsx"],
   ].flatMap((parts) =>
     [...fs.readFileSync(path.join(process.cwd(), ...parts), "utf8").matchAll(/>\s*([^<>{}]*[A-Za-z][^<>{}]*)\s*</g)].map(
       (m) => m[1],
@@ -247,25 +259,79 @@ test("the page's words follow the site's writing rules", () => {
   assert.doesNotMatch(all, /\bThreads\b/);
 });
 
-test("the page has a search title, description and answers worth showing", () => {
-  const { title, description } = guide.AUDIO_STICKER_META;
-  assert.ok(title.length >= 30 && title.length <= 62, `title ${title.length}`);
-  assert.ok(description.length >= 110 && description.length <= 165, `description ${description.length}`);
-  // The quick steps under the tool stay quick: a handful, a few words each.
-  assert.ok(guide.AUDIO_STICKER_QUICK_STEPS.length >= 4 && guide.AUDIO_STICKER_QUICK_STEPS.length <= 7);
-  for (const step of guide.AUDIO_STICKER_QUICK_STEPS) assert.ok(step.split(" ").length <= 7, step);
-  assert.ok(guide.AUDIO_STICKER_FAQS.length >= 5);
-  const ids = guide.AUDIO_STICKER_GUIDE.map((s) => s.id);
-  assert.equal(new Set(ids).size, ids.length);
+const pages = [
+  {
+    name: "audio",
+    meta: guide.AUDIO_STICKER_META,
+    quick: guide.AUDIO_STICKER_QUICK_STEPS,
+    faqs: guide.AUDIO_STICKER_FAQS,
+    sections: guide.AUDIO_STICKER_GUIDE,
+    steps: guide.AUDIO_STICKER_STEPS,
+  },
+  {
+    name: "voice",
+    meta: voice.VOICE_STICKER_META,
+    quick: voice.VOICE_STICKER_QUICK_STEPS,
+    faqs: voice.VOICE_STICKER_FAQS,
+    sections: voice.VOICE_STICKER_GUIDE,
+    steps: voice.VOICE_STICKER_STEPS,
+  },
+];
+
+test("each page has a search title, description and answers worth showing", () => {
+  for (const p of pages) {
+    const { title, description } = p.meta;
+    assert.ok(title.length >= 30 && title.length <= 62, `${p.name} title ${title.length}`);
+    assert.ok(description.length >= 110 && description.length <= 165, `${p.name} description ${description.length}`);
+    assert.ok(p.meta.keywords.length >= 5, p.name);
+    // The quick steps under the tool stay quick: a handful, a few words each.
+    assert.ok(p.quick.length >= 4 && p.quick.length <= 7, p.name);
+    for (const step of p.quick) assert.ok(step.split(" ").length <= 7, step);
+    assert.equal(p.steps.length, 3, p.name);
+    assert.ok(p.faqs.length >= 5, p.name);
+    const ids = p.sections.map((s) => s.id);
+    assert.equal(new Set(ids).size, ids.length, p.name);
+    for (const f of p.faqs) assert.ok(f.q.endsWith("?") && f.a.length > 40, f.q);
+  }
   // The tool's "joining the beta" link lands on this section.
-  assert.ok(ids.includes("beta"));
+  assert.ok(guide.AUDIO_STICKER_GUIDE.some((s) => s.id === "beta"));
   for (const s of guide.AUDIO_STICKER_SOURCES) assert.match(s.href, /^https:\/\//);
 });
 
-test("the page is listed for search engines and IndexNow", () => {
-  assert.ok(sitePaths([], []).includes(guide.AUDIO_STICKER_PATH));
+test("the two pages do not repeat each other, and point to each other", () => {
+  // Two different searches, so two different pages: no shared question.
+  const audioQuestions = new Set(guide.AUDIO_STICKER_FAQS.map((f) => f.q));
+  for (const f of voice.VOICE_STICKER_FAQS) assert.ok(!audioQuestions.has(f.q), `same question on both pages: ${f.q}`);
+  assert.notEqual(guide.AUDIO_STICKER_META.title, voice.VOICE_STICKER_META.title);
+  assert.notEqual(guide.AUDIO_STICKER_META.description, voice.VOICE_STICKER_META.description);
+  assert.notEqual(guide.AUDIO_STICKER_PATH, voice.VOICE_STICKER_PATH);
+  const root = process.cwd();
+  const audioPage = fs.readFileSync(path.join(root, "src", "app", "whatsapp-audio-sticker-maker", "page.tsx"), "utf8");
+  const voicePage = fs.readFileSync(path.join(root, "src", "app", "whatsapp-voice-sticker-maker", "page.tsx"), "utf8");
+  assert.ok(audioPage.includes("VOICE_STICKER_PATH"));
+  assert.ok(voicePage.includes("AUDIO_STICKER_PATH"));
+  // The voice page opens with Your voice already chosen.
+  assert.match(voicePage, /initialSound:\s*"dub"/);
+  // Each page has its own share card.
+  for (const slug of [guide.AUDIO_STICKER_SLUG, voice.VOICE_STICKER_SLUG]) {
+    assert.ok(fs.existsSync(path.join(root, "src", "app", slug, "opengraph-image.tsx")), slug);
+  }
+});
+
+test("the dub is described on the audio page, so it can be found there", () => {
+  const all = JSON.stringify([guide.AUDIO_STICKER_GUIDE, guide.AUDIO_STICKER_FAQS, guide.AUDIO_STICKER_META]).toLowerCase();
+  assert.ok(all.includes("your own voice"));
+  assert.ok(guide.AUDIO_STICKER_GUIDE.some((s) => s.id === "dub"));
+});
+
+test("both pages are listed for search engines and IndexNow", () => {
   const sitemap = fs.readFileSync(path.join(process.cwd(), "src", "app", "sitemap.ts"), "utf8");
-  assert.ok(sitemap.includes(`"${guide.AUDIO_STICKER_PATH}"`));
+  const footer = fs.readFileSync(path.join(process.cwd(), "src", "components", "Footer.tsx"), "utf8");
+  for (const p of [guide.AUDIO_STICKER_PATH, voice.VOICE_STICKER_PATH]) {
+    assert.ok(sitePaths([], []).includes(p), p);
+    assert.ok(sitemap.includes(`"${p}"`), p);
+    assert.ok(footer.includes(`"${p}"`), `${p} is linked from every page's footer`);
+  }
 });
 
 test("uploads skip the proxy, which would cut a video off at 10 MB", () => {

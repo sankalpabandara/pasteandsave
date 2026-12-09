@@ -17,6 +17,15 @@ export const STICKER_DEFAULT_SECONDS = 6;
 // this is a long recording, better cut on the phone first or sent as a link.
 export const STICKER_UPLOAD_MAX_BYTES = 80 * 1024 * 1024;
 
+// A voice recording or audio file for the dub is small: ten seconds of speech
+// is well under 1 MB, and a ten second music file is a few. Anything past this
+// is not a clip of a few seconds.
+export const DUB_UPLOAD_MAX_BYTES = 8 * 1024 * 1024;
+// The dub is cut to this once it is sent, a little over the longest clip.
+export const DUB_MAX_SECONDS = STICKER_MAX_SECONDS + 1;
+// What a dub's id looks like. Made by the server; anything else is refused.
+export const DUB_ID_PATTERN = /^[0-9a-f]{32}$/;
+
 // The furthest into a video a clip may start: a twelve hour stream, generously.
 const MAX_START_SECONDS = 12 * 60 * 60;
 
@@ -33,6 +42,13 @@ export type StickerClip = {
    * for the middle, which is where it sits unless the visitor moved it.
    */
   cropAt?: number;
+  /**
+   * A voice recording or audio file the visitor sent first (see sticker-dubs),
+   * put on the clip in place of its own sound. Left out for the clip's own.
+   */
+  dub?: string;
+  /** With a dub: keep the clip's own sound quietly under it. */
+  keepOriginal?: boolean;
 };
 
 function toNumber(value: unknown): number {
@@ -64,6 +80,13 @@ export function parseClip(raw: unknown): StickerClip | null {
   if (!Number.isFinite(length) || length < STICKER_MIN_SECONDS || length > STICKER_MAX_SECONDS) return null;
   if (square === null) return null;
   if (!Number.isFinite(cropAt) || cropAt < 0 || cropAt > 1) return null;
+  // The dub's id is looked up on the server later, but it is still checked
+  // here, so nothing but the id the server made can reach that lookup.
+  const rawDub = r.dub === undefined || r.dub === null || r.dub === "" ? undefined : r.dub;
+  if (rawDub !== undefined && (typeof rawDub !== "string" || !DUB_ID_PATTERN.test(rawDub))) return null;
+  const dub = rawDub as string | undefined;
+  const keep = r.keepOriginal === undefined || r.keepOriginal === null ? false : toBool(r.keepOriginal);
+  if (keep === null) return null;
   const clip: StickerClip = {
     start: Math.round(start * 100) / 100,
     length: Math.round(length * 100) / 100,
@@ -71,6 +94,10 @@ export function parseClip(raw: unknown): StickerClip | null {
   };
   const at = Math.round(cropAt * 1000) / 1000;
   if (square && at !== 0.5) clip.cropAt = at;
+  if (dub) {
+    clip.dub = dub;
+    if (keep) clip.keepOriginal = true;
+  }
   return clip;
 }
 
@@ -81,6 +108,8 @@ export function clipFromQuery(params: URLSearchParams): StickerClip | null {
     length: params.get("length") ?? undefined,
     square: params.get("square") ?? undefined,
     cropAt: params.get("crop") ?? undefined,
+    dub: params.get("dub") ?? undefined,
+    keepOriginal: params.get("keep") ?? undefined,
   });
 }
 
@@ -264,4 +293,85 @@ export function opusArgs(input: string, middle: string, output: string, seconds:
     output,
   ];
   return [first, second];
+}
+
+// The dub: a voice recording or audio file put on a finished clip.
+
+/**
+ * ffmpeg's arguments for turning what the visitor sent into the dub itself:
+ * mono, 48 kHz, plain WAV, at most DUB_MAX_SECONDS long. Phones record in
+ * different containers (WebM, MP4, Ogg) and people choose files in many more,
+ * so everything is read once here and the rest of the work only ever sees WAV.
+ * A quiet voice is lifted a little and a loud one kept from clipping. A file
+ * with a picture has the picture dropped; one with no sound at all fails.
+ */
+export function dubNormalizeArgs(input: string, output: string): string[] {
+  return [
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-nostdin",
+    "-t",
+    String(DUB_MAX_SECONDS),
+    "-i",
+    input,
+    "-map",
+    "0:a:0",
+    "-vn",
+    "-ac",
+    "1",
+    "-ar",
+    "48000",
+    "-af",
+    "highpass=f=80,dynaudnorm=f=150:g=7,alimiter=limit=0.97",
+    "-c:a",
+    "pcm_s16le",
+    "-map_metadata",
+    "-1",
+    "-f",
+    "wav",
+    "-y",
+    output,
+  ];
+}
+
+/**
+ * ffmpeg's arguments for putting the dub on a finished clip. The picture is
+ * copied as it is, so this takes a fraction of a second. The dub starts with
+ * the clip and is cut where the clip ends.
+ *
+ * keepOriginal mixes the clip's own sound in quietly under the voice. That
+ * needs the clip to have sound; for one that has none it fails, and the caller
+ * tries again without keepOriginal.
+ */
+export function dubArgs(clipPath: string, dubPath: string, output: string, seconds: number, keepOriginal: boolean): string[] {
+  const mixed =
+    "[0:a]volume=0.25[own];[1:a]aresample=48000[voice];[own][voice]amix=inputs=2:duration=first:normalize=0:dropout_transition=0,alimiter=limit=0.97[a]";
+  return [
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-nostdin",
+    "-i",
+    clipPath,
+    "-i",
+    dubPath,
+    ...(keepOriginal ? ["-filter_complex", mixed, "-map", "0:v:0", "-map", "[a]"] : ["-map", "0:v:0", "-map", "1:a:0"]),
+    "-c:v",
+    "copy",
+    "-c:a",
+    "aac",
+    "-b:a",
+    "128k",
+    "-ac",
+    "2",
+    "-t",
+    String(seconds),
+    "-map_metadata",
+    "-1",
+    "-movflags",
+    "+faststart",
+    "-y",
+    output,
+  ];
 }

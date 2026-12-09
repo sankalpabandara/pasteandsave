@@ -69,7 +69,22 @@ const nextConfig: NextConfig = {
   // those advisories cannot apply to this site whatever their state.
   images: { unoptimized: true },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // The sticker pages let a visitor record their own voice to dub a
+      // sticker, so the microphone is allowed there, for the page itself and
+      // nothing embedded in it. Every other page keeps it off. Listed after
+      // the rule above: where two rules set the same header, the last wins.
+      {
+        source: "/:path(whatsapp-audio-sticker-maker|whatsapp-voice-sticker-maker)",
+        headers: [
+          {
+            key: "Permissions-Policy",
+            value: "camera=(), microphone=(self), geolocation=(), browsing-topics=()",
+          },
+        ],
+      },
+    ];
   },
   // The certificate covers both hostnames, so https://www served the whole
   // site as a second copy. Everything belongs on the apex domain that the

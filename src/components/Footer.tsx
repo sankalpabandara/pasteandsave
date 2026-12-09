@@ -41,6 +41,11 @@ export default async function Footer() {
                 </Link>
               </li>
               <li>
+                <Link href="/whatsapp-voice-sticker-maker" className="hover:text-neutral-900 dark:hover:text-white">
+                  WhatsApp voice stickers
+                </Link>
+              </li>
+              <li>
                 <Link href="/extension" className="hover:text-neutral-900 dark:hover:text-white">
                   {t.extension}
                 </Link>

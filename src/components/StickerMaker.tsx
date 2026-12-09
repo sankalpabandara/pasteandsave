@@ -14,6 +14,8 @@ import { useAdGate } from "@/components/ads/AdProvider";
 import DownloadWait from "@/components/ads/DownloadWait";
 import ReviewPrompt from "@/components/ReviewPrompt";
 import { StickerIcon, type StickerIconName } from "@/components/StickerIcons";
+import { CARD, NUMBER, PRIMARY, ROW, ROW_ICON, SECONDARY, SPINNER } from "@/components/sticker-styles";
+import VoiceDub, { uploadVoice, type DubValue, type SoundMode } from "@/components/VoiceDub";
 import { browserStore, takeReviewTurn } from "@/lib/review";
 import { canRecordClips, recordClip, routeSound, worthRecording, type SoundRoute } from "@/lib/clip-recorder";
 import type { DownloaderText } from "@/i18n";
@@ -127,21 +129,6 @@ function stageLabel(stage: Stage): string {
   }
 }
 
-// The looks, in WhatsApp's colours from the .wa block in globals.css. Every
-// tap target is at least 44 pixels tall, and the main buttons fill the width,
-// so the tool is easy to use with a thumb on any phone.
-const CARD = "rounded-2xl bg-(--wa-panel) shadow-(--wa-shadow)";
-const PRIMARY =
-  "flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-(--wa-accent) px-6 text-base font-semibold text-(--wa-on-accent) transition-colors hover:bg-(--wa-accent-hover)";
-const SECONDARY =
-  "flex min-h-11 items-center justify-center gap-2 rounded-full border border-(--wa-edge) px-4 text-sm font-semibold text-(--wa-accent) transition-colors hover:bg-(--wa-raised) disabled:cursor-not-allowed disabled:opacity-60";
-// A row in a list of actions, like the options under a chat's info in WhatsApp.
-const ROW =
-  "flex min-h-12 w-full items-center gap-4 px-1 text-start text-[15px] font-medium text-(--wa-ink) transition-colors hover:bg-(--wa-raised)";
-const ROW_ICON = "size-5 shrink-0 text-(--wa-accent)";
-const NUMBER =
-  "grid size-7 shrink-0 place-items-center rounded-full bg-(--wa-accent) text-sm font-bold text-(--wa-on-accent)";
-const SPINNER = "size-5 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:animate-none";
 
 const SOURCES: { id: Source; label: string; icon: StickerIconName }[] = [
   { id: "file", label: "Video from your phone", icon: "video" },
@@ -154,7 +141,14 @@ function fill(value: number, min: number, max: number): CSSProperties {
   return { "--fill": `${(share * 100).toFixed(1)}%` } as CSSProperties;
 }
 
-export default function StickerMaker({ text: t }: { text: DownloaderText }) {
+export default function StickerMaker({
+  text: t,
+  initialSound = "original",
+}: {
+  text: DownloaderText;
+  /** "dub" opens with Your voice selected, for the page about dubbing. */
+  initialSound?: SoundMode;
+}) {
   // A video from the phone comes first: most people make a sticker from
   // something they already saved. A link is the second way in.
   const [source, setSource] = useState<Source>("file");
@@ -182,6 +176,18 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
   const dragRef = useRef<{ from: number; at: number; span: number; moved: boolean } | null>(null);
   // What is being typed in the start box; null shows the slider's time.
   const [startText, setStartText] = useState<string | null>(null);
+
+  // The clip's own sound, or the visitor's voice dubbed over it.
+  const [soundMode, setSoundMode] = useState<SoundMode>(initialSound);
+  const [dub, setDub] = useState<DubValue | null>(null);
+  const [keepOriginal, setKeepOriginal] = useState(false);
+  // True while a voice is being recorded or sent: the rest of the tool waits.
+  const [dubActive, setDubActive] = useState(false);
+  // The id of the voice last used. A voice works once, so a second sticker
+  // from the same recording sends it again first.
+  const usedDub = useRef<string | null>(null);
+  // Whether our WhatsApp bot is up; null until the page has asked.
+  const [botReady, setBotReady] = useState<boolean | null>(null);
 
   const [error, setError] = useState<string | null>(null);
   const [stage, setStage] = useState<Stage>({ kind: "idle" });
@@ -212,6 +218,19 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
       if (fileUrl) URL.revokeObjectURL(fileUrl);
     };
   }, [fileUrl]);
+
+  useEffect(() => {
+    let live = true;
+    fetch("/api/sticker/status", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { ready?: unknown } | null) => {
+        if (live && data && typeof data.ready === "boolean") setBotReady(data.ready);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -377,8 +396,9 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
         const sticker = isStickerCode(payload.sticker) ? payload.sticker : null;
         setCopied(false);
         // With a code, the sticker comes from the group, and the MP4 is there
-        // to save if they want it. Without one, the MP4 is the result.
-        if (!sticker) window.location.href = `/api/jobs/${jobId}/file`;
+        // to save if they want it. Without one, the MP4 is the result, and the
+        // page offers it as a button. It is not saved on its own: that looked
+        // like the sticker was never made.
         const limitedUntil = typeof payload.stickerLimitedUntil === "number" ? payload.stickerLimitedUntil : null;
         setStage({ kind: "done", jobId, sticker, limitedUntil });
         // After the result is in front of them, so the prompt never stands
@@ -401,7 +421,7 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
     };
   }
 
-  async function makeFromLink() {
+  async function makeFromLink(voice?: string) {
     if (!info) return;
     const tier = pickTier(info.video);
     if (!tier) return;
@@ -416,11 +436,12 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
           formatId: tier.formatId,
           hasAudio: tier.hasAudio,
           title: info.title || "clip",
-          clip: { start, length, square },
+          clip: { start, length, square, ...(voice ? { dub: voice, keepOriginal } : {}) },
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || typeof data.jobId !== "string") {
+        if (data?.code === "DUB_EXPIRED") setDub(null);
         setStage({ kind: "error", message: apiError(data, res.status, "en", t, t.startFailed) });
         return;
       }
@@ -435,7 +456,8 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
    * (about 1 MB instead of the whole file). Anything that goes wrong on the
    * way sends the whole file, as before.
    */
-  async function makeFromFile(route: SoundRoute | null) {
+  async function makeFromFile(route: SoundRoute | null, voice?: string) {
+    const dubbed: Record<string, string> = voice ? { dub: voice, keep: keepOriginal ? "1" : "0" } : {};
     if (!file) return;
     const run = runRef.current;
     if (route) {
@@ -449,6 +471,8 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
         square,
         cropAt,
         name: file.name,
+        // The clip's own sound is not needed when a voice replaces it.
+        needSound: !voice,
         onProgress: (share) => {
           // In steps of 5%, so the page is not drawn again on every frame.
           const step = Math.floor(share * 20) * 5;
@@ -461,13 +485,14 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
       if (run !== runRef.current) return;
       // The recording starts where the clip starts and is already the shape
       // of the sticker, so the server only makes the sticker from it.
-      if (clip) return send(clip.file, { start: "0", length: String(length), square: square ? "1" : "0" });
+      if (clip) return send(clip.file, { start: "0", length: String(length), square: square ? "1" : "0", ...dubbed });
     }
     send(file, {
       start: String(start),
       length: String(length),
       square: square ? "1" : "0",
       crop: String(Math.round(cropAt * 1000) / 1000),
+      ...dubbed,
     });
   }
 
@@ -491,6 +516,7 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
         // An answer that is not JSON is reported by its status below.
       }
       if (xhr.status !== 200 || typeof data.jobId !== "string") {
+        if (data.code === "DUB_EXPIRED") setDub(null);
         setStage({ kind: "error", message: apiError(data, xhr.status, "en", t, t.startFailed) });
         return;
       }
@@ -504,9 +530,35 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
     xhr.send(body);
   }
 
+  /**
+   * The id of the voice to put on this sticker. One that was used already, or
+   * that has waited too long, is sent again first. null after saying why not.
+   */
+  async function voiceId(): Promise<string | null> {
+    if (!dub) return null;
+    const stale = usedDub.current === dub.id || Date.now() - dub.at > 8 * 60_000;
+    let id = dub.id;
+    if (stale) {
+      setStage({ kind: "starting", percent: 0 });
+      const again = await uploadVoice(dub.blob);
+      if ("error" in again) {
+        setStage({ kind: "error", message: again.error });
+        return null;
+      }
+      id = again.id;
+      setDub({ ...dub, id, at: Date.now() });
+    }
+    usedDub.current = id;
+    return id;
+  }
+
   function makeClip() {
-    if (busy || !ready) return;
+    if (busy || dubActive || !ready) return;
     setError(null);
+    if (soundMode === "dub" && !dub) {
+      setError("Record your voice or choose an audio file first. Or switch the sound back to the clip's own.");
+      return;
+    }
     // Routed here, inside the tap, because phones only start sound in one.
     const video = videoRef.current;
     const route =
@@ -515,7 +567,11 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
         : null;
     if (route) soundRef.current = route;
     // Gate resolves at once if the interstitial was shown a moment ago.
-    void gate().then(() => (source === "link" ? makeFromLink() : makeFromFile(route)));
+    void gate().then(async () => {
+      const voice = soundMode === "dub" ? await voiceId() : undefined;
+      if (voice === null) return;
+      return source === "link" ? makeFromLink(voice) : makeFromFile(route, voice);
+    });
   }
 
   function startOver() {
@@ -530,6 +586,9 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
     }
     setStart(0);
     setLength(STICKER_DEFAULT_SECONDS);
+    setSoundMode(initialSound);
+    setDub(null);
+    setKeepOriginal(false);
   }
 
   /**
@@ -907,6 +966,23 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
             />
           </div>
 
+          <div className="mt-4 border-t border-(--wa-line) pb-4 pt-4">
+            <VoiceDub
+              videoRef={videoRef}
+              hasPicture={source === "file" && fileUrl !== null}
+              start={start}
+              length={length}
+              disabled={busy}
+              mode={soundMode}
+              onMode={setSoundMode}
+              dub={dub}
+              onDub={setDub}
+              keepOriginal={keepOriginal}
+              onKeepOriginal={setKeepOriginal}
+              onActive={setDubActive}
+            />
+          </div>
+
           <label className="flex cursor-pointer items-center gap-4 border-t border-(--wa-line) pt-4">
             <span className="min-w-0 flex-1">
               <span className="block font-semibold">Square crop</span>
@@ -1018,10 +1094,20 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
               )}
               <div className="flex items-center gap-3">
                 <span className="grid size-10 shrink-0 place-items-center rounded-full bg-(--wa-accent) text-(--wa-on-accent)">
-                  <StickerIcon name="download" className="size-6" />
+                  <StickerIcon name="check" className="size-6" />
                 </span>
-                <p className="text-lg font-bold leading-tight">Your clip is saving to your phone</p>
+                <p className="text-lg font-bold leading-tight">Your clip is ready</p>
               </div>
+              {!stage.limitedUntil && (
+                <p className="mt-3 rounded-xl bg-(--wa-raised) px-4 py-3 text-sm text-(--wa-muted)">
+                  Our WhatsApp helper is not answering right now, so there is no code this time. Save the clip and
+                  turn it into a sticker in WhatsApp in three steps.
+                </p>
+              )}
+              <a href={`/api/jobs/${stage.jobId}/file`} className={`${PRIMARY} mt-4`}>
+                <StickerIcon name="download" />
+                Save the clip as MP4
+              </a>
               <ol className="mt-4 space-y-3">
                 {[
                   "Open WhatsApp and any chat.",
@@ -1059,7 +1145,7 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
               <button
                 type="button"
                 onClick={makeClip}
-                disabled={busy}
+                disabled={busy || dubActive}
                 aria-busy={busy}
                 className={`${PRIMARY} relative min-h-13 overflow-hidden disabled:cursor-wait`}
               >
@@ -1075,6 +1161,12 @@ export default function StickerMaker({ text: t }: { text: DownloaderText }) {
                   {busy ? stageLabel(stage) : "Make sticker"}
                 </span>
               </button>
+              {stage.kind === "idle" && botReady === false && (
+                <p className="mt-3 rounded-xl bg-(--wa-raised) px-4 py-3 text-sm text-(--wa-muted)">
+                  Our WhatsApp helper is offline right now. You can still make your clip, and it saves as an MP4
+                  instead of giving you a code.
+                </p>
+              )}
               {stage.kind === "error" && (
                 <p role="alert" className="mt-3 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800 dark:bg-red-950/60 dark:text-red-200">
                   {stage.message}

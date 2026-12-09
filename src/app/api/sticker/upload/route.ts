@@ -6,7 +6,8 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeWebStream } from "node:stream/web";
 import type { NextRequest } from "next/server";
-import { startUploadClipJob } from "@/lib/jobs";
+import { startUploadClipJob, type ClaimedDub } from "@/lib/jobs";
+import { peekDub, takeDub } from "@/lib/sticker-dubs";
 import { STICKER_UPLOAD_MAX_BYTES, clipFromQuery } from "@/lib/sticker-clip";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { BusyError, VisitorBusyError } from "@/lib/concurrency";
@@ -43,6 +44,15 @@ export async function POST(request: NextRequest) {
   const clip = clipFromQuery(params);
   if (!clip) {
     return Response.json({ error: "Invalid clip settings." }, { status: 400 });
+  }
+  // A voice to dub over the clip was sent first and is named by its id. Looked
+  // for before the video is read, so a recording that ran out of time is told
+  // at once rather than after the whole upload.
+  if (clip.dub && !peekDub(clip.dub, ip)) {
+    return Response.json(
+      { error: "Your voice recording ran out of time. Record it again.", code: "DUB_EXPIRED" },
+      { status: 410 },
+    );
   }
   // The file's own name, without its extension, names the finished clip.
   const title =
@@ -109,11 +119,24 @@ export async function POST(request: NextRequest) {
     return Response.json({ error: "No video was sent." }, { status: 400 });
   }
 
+  let dub: ClaimedDub | undefined;
+  if (clip.dub) {
+    dub = takeDub(clip.dub, ip) ?? undefined;
+    if (!dub) {
+      await removeDir();
+      return Response.json(
+        { error: "Your voice recording ran out of time. Record it again.", code: "DUB_EXPIRED" },
+        { status: 410 },
+      );
+    }
+  }
+
   try {
-    const jobId = await startUploadClipJob({ owner: ip, inputPath: file, title, clip });
+    const jobId = await startUploadClipJob({ owner: ip, inputPath: file, title, clip, dub });
     void logEvent({ type: "download", mode: "video", site: "Sticker upload", proxied: false });
     return Response.json({ jobId });
   } catch (err) {
+    if (dub) void fsp.rm(dub.dir, { recursive: true, force: true }).catch(() => {});
     if (err instanceof VisitorBusyError) return Response.json({ error: err.message }, { status: 429 });
     if (err instanceof BusyError) return Response.json({ error: err.message }, { status: 503 });
     console.error(`[sticker upload] start failed: ${err instanceof Error ? err.message : "error"}`);

@@ -160,6 +160,11 @@ export async function recordClip(opts: {
   /** Where the square sits along the longer side, 0 to 1. */
   cropAt: number;
   name: string;
+  /**
+   * false when the clip's sound does not matter, because the visitor's own
+   * voice is going on it. A clip with nothing to hear is then still accepted.
+   */
+  needSound?: boolean;
   onProgress: (share: number) => void;
 }): Promise<RecordedClip | null> {
   const { route, start, length, square, cropAt } = opts;
@@ -276,7 +281,7 @@ export async function recordClip(opts: {
     const ok = await finished;
     clearTimeout(guard);
     listen();
-    if (!ok || hidden || loudest < 0.001) return null;
+    if (!ok || hidden || (opts.needSound !== false && loudest < 0.001)) return null;
 
     const blob = new Blob(chunks, { type: type.split(";")[0] });
     // Even a still picture with sound comes to more than this; less is a failure.

@@ -1,5 +1,7 @@
 import type { NextRequest } from "next/server";
-import { startFileJob, startJob } from "@/lib/jobs";
+import { startFileJob, startJob, type ClaimedDub } from "@/lib/jobs";
+import { peekDub, takeDub } from "@/lib/sticker-dubs";
+import fsp from "node:fs/promises";
 import { photoIndexOf, photosFor } from "@/lib/x-photos";
 import { isSafeUrl, isValidFormatId, usesProxy } from "@/lib/ytdlp";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
@@ -69,6 +71,14 @@ export async function POST(request: NextRequest) {
     return Response.json({ error: "Invalid clip settings." }, { status: 400 });
   }
 
+  // The visitor's own voice for the clip, sent first and named by its id.
+  if (clip?.dub && !peekDub(clip.dub, clientIp(request))) {
+    return Response.json(
+      { error: "Your voice recording ran out of time. Record it again.", code: "DUB_EXPIRED" },
+      { status: 410 },
+    );
+  }
+
   // Both of these end up as yt-dlp arguments, so neither is taken on trust:
   // only the exact values the picker offers are accepted.
   const audioFormat = body.audioFormat === "m4a" ? "m4a" : "mp3";
@@ -123,8 +133,18 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const owner = clientIp(request);
+  let dub: ClaimedDub | undefined;
+  if (clip?.dub) {
+    dub = takeDub(clip.dub, owner) ?? undefined;
+    if (!dub) {
+      return Response.json(
+        { error: "Your voice recording ran out of time. Record it again.", code: "DUB_EXPIRED" },
+        { status: 410 },
+      );
+    }
+  }
   try {
-    const owner = clientIp(request);
     const id =
       mode === "video"
         ? startJob({
@@ -135,6 +155,7 @@ export async function POST(request: NextRequest) {
             title,
             hasAudio: body.hasAudio === true,
             clip,
+            dub,
           })
         : startJob({ owner, mode: "audio", url: tiktokVideoAddress(target) ?? target, title, audioFormat, bitrate });
     // The lookup a moment ago already named the platform, so reuse its answer
@@ -147,6 +168,7 @@ export async function POST(request: NextRequest) {
     });
     return Response.json({ jobId: id });
   } catch (err) {
+    if (dub) void fsp.rm(dub.dir, { recursive: true, force: true }).catch(() => {});
     if (err instanceof VisitorBusyError) {
       return Response.json({ error: err.message }, { status: 429 });
     }
