@@ -269,11 +269,25 @@ export default function AdsEditor() {
           </thead>
           <tbody className="divide-y divide-black/5 dark:divide-white/10">
             {ORDER.map((key) => {
-              const cfg = AD_SLOTS[key] as { banner: string; bannerMobile?: string };
+              const cfg = AD_SLOTS[key] as {
+                banner: string;
+                bannerMobile?: string;
+                bannerTablet?: string;
+                bannerShort?: string;
+              };
               const info = SLOT_INFO[key];
               const sizes = [
-                { size: cfg.banner, where: cfg.bannerMobile ? "computers" : "all screens" },
+                {
+                  size: cfg.banner,
+                  where: cfg.bannerShort
+                    ? "windows 700px tall or more"
+                    : cfg.bannerMobile
+                      ? "computers"
+                      : "all screens",
+                },
+                ...(cfg.bannerTablet ? [{ size: cfg.bannerTablet, where: "tablets" }] : []),
                 ...(cfg.bannerMobile ? [{ size: cfg.bannerMobile, where: "phones" }] : []),
+                ...(cfg.bannerShort ? [{ size: cfg.bannerShort, where: "shorter windows" }] : []),
               ];
               return (
                 <tr key={key}>
@@ -328,7 +342,7 @@ export default function AdsEditor() {
         <ol className="mt-2 list-decimal space-y-1.5 pl-5">
           <li>
             In Adsterra, open Websites, then the site, and get the code of a Banner
-            unit for each size: 728x90, 300x250 and 320x50.
+            unit for each size: 728x90, 468x60, 320x50, 300x250, 160x600 and 160x300.
           </li>
           <li>
             In each code, copy the address in the second script tag, the one after
@@ -339,8 +353,8 @@ export default function AdsEditor() {
           <li>
             On the server, in <span className="font-mono">/opt/pasteandsave</span>, run
             <span className="mt-1 block font-mono text-xs">
-              node ops/set-adsterra.mjs 728x90=&lt;address&gt; 300x250=&lt;address&gt;
-              320x50=&lt;address&gt;
+              node ops/set-adsterra.mjs 728x90=&lt;address&gt; 468x60=&lt;address&gt;
+              160x300=&lt;address&gt;
             </span>
             then <span className="font-mono">pm2 restart pasteandsave --update-env</span>.
             The script also lets the banner&apos;s domain through the content policy, so

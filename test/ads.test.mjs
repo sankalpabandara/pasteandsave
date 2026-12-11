@@ -117,6 +117,46 @@ test("the side rails fit the empty margin they are meant to sit in", () => {
   assert.ok(minHeight >= AD_SLOTS.railLeft.height, `${minHeight} is shorter than the rail`);
 });
 
+test("the six banner sizes match the units Adsterra has for this site", () => {
+  // 728x90, 468x60, 320x50, 300x250, 160x600 and 160x300 are the banner units
+  // on the pasteandsave.com account. The admin panel lists these, the store
+  // keeps only these, and the server script has to accept the same ones.
+  assert.deepEqual(
+    [...ADSTERRA_SIZES].sort(),
+    ["160x300", "160x600", "300x250", "320x50", "468x60", "728x90"],
+  );
+  const script = fs.readFileSync("ops/set-adsterra.mjs", "utf8");
+  const listed = script.match(/const SIZES = \[(.*?)\];/)?.[1].match(/\d+x\d+/g) ?? [];
+  assert.deepEqual([...listed].sort(), [...ADSTERRA_SIZES].sort());
+});
+
+test("a tablet gets the 468x60 only where it fits between the page margins", () => {
+  for (const slot of ["homeTop", "homeBottom", "toolTop", "toolBottom", "extensionTop"]) {
+    assert.equal(AD_SLOTS[slot].bannerTablet, "468x60", slot);
+    assert.equal(AD_SLOTS[slot].bannerMobile, "320x50", `${slot} still falls back to the phone size`);
+  }
+  // 468px of banner plus 26px of margin each side is 520, which is where the
+  // component starts treating a screen as a tablet.
+  const source = fs.readFileSync("src/components/ads/AdSlot.tsx", "utf8");
+  assert.ok(468 + 2 * 24 <= 520, "a 468 banner has to fit a 520px screen");
+  assert.match(source, /min-width: 520px/);
+  assert.match(source, /min-width: 768px/);
+});
+
+test("a window too short for the full rail gets the half height one", () => {
+  for (const slot of ["railLeft", "railRight"]) {
+    assert.equal(AD_SLOTS[slot].bannerShort, "160x300");
+  }
+  const source = fs.readFileSync("src/components/ads/SideRails.tsx", "utf8");
+  const full = Number(source.match(/\bMIN_HEIGHT = (\d+);/)?.[1]);
+  const short = Number(source.match(/SHORT_MIN_HEIGHT = (\d+);/)?.[1]);
+  // 300px of banner plus its label and a margin must fit in the window.
+  assert.ok(short >= 300 + 40, `${short}px is too short for a 300px rail`);
+  assert.ok(short < full, "the short rail has to start below the full one");
+  // The short rail must stay at exactly 300px: an iframe clips anything taller.
+  assert.match(source, /size === SHORT_SIZE \? 300 :/);
+});
+
 test("only a box that can grow is offered a stand in", () => {
   // Adsterra served a banner into 9 of 234 banner frames over two days, while
   // the Native Banner filled nearly every time. So a page slot whose banner
@@ -165,7 +205,7 @@ test("native places reserve a sensible box", () => {
 
 test("every slot asks for a known Adsterra size and fits it", () => {
   for (const [key, cfg] of Object.entries(AD_SLOTS)) {
-    for (const size of [cfg.banner, cfg.bannerMobile].filter(Boolean)) {
+    for (const size of [cfg.banner, cfg.bannerTablet, cfg.bannerMobile, cfg.bannerShort].filter(Boolean)) {
       assert.ok(ADSTERRA_SIZES.includes(size), `${key}: unknown size ${size}`);
       const { width, height } = adsterraDimensions(size);
       assert.ok(cfg.height >= height, `${key}: box ${cfg.height}px is shorter than ${size}`);

@@ -14,7 +14,14 @@ import {
 import { useAdConfig } from "@/components/ads/AdProvider";
 
 const neverChanges = () => () => {};
-const isNarrowScreen = () => window.matchMedia("(max-width: 767px)").matches;
+// Which kind of screen this is, measured once. A 468x60 needs 468px plus the
+// page margins, so a tablet starts at 520px; below that a 320x50 is the fit.
+const screenKind = () =>
+  window.matchMedia("(min-width: 768px)").matches
+    ? "desktop"
+    : window.matchMedia("(min-width: 520px)").matches
+      ? "tablet"
+      : "phone";
 
 // A single ad placement. It reserves its height up front so nothing shifts
 // while the banner loads, and labels itself "Advertisement".
@@ -54,9 +61,16 @@ export default function AdSlot({
   // size reloads the banner, and a banner reloaded because someone turned
   // their phone sideways is a second impression for an advertiser who was
   // only seen once.
-  const narrow = useSyncExternalStore(neverChanges, isNarrowScreen, () => null);
+  const kind = useSyncExternalStore(neverChanges, screenKind, () => null);
+  const phoneSize = cfg.bannerMobile ?? cfg.banner;
   const bannerSize =
-    narrow === null ? null : narrow ? (cfg.bannerMobile ?? cfg.banner) : cfg.banner;
+    kind === null
+      ? null
+      : kind === "desktop"
+        ? cfg.banner
+        : kind === "tablet" && cfg.bannerTablet && adsterraSizes.includes(cfg.bannerTablet)
+          ? cfg.bannerTablet
+          : phoneSize;
 
   // Only once a code of that size actually exists. A 728x90 leaderboard has
   // essentially no mobile demand, which is why the narrow screens ask for a

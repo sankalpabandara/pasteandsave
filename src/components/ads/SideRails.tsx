@@ -23,7 +23,11 @@ const MIN_WIDTH = 1440;
 // hidden is one it stops serving into, so a short window gets no rail rather
 // than half a rail.
 const MIN_HEIGHT = 700;
-const SIZE = "160x600";
+// A window between this and MIN_HEIGHT gets the half height 160x300 rail
+// instead of none. The rail is 300px, plus its label, centred in the window.
+const SHORT_MIN_HEIGHT = 400;
+const FULL_SIZE = "160x600";
+const SHORT_SIZE = "160x300";
 const RAILS = ["railLeft", "railRight"] as const;
 
 export default function SideRails() {
@@ -31,7 +35,9 @@ export default function SideRails() {
   const pathname = usePathname();
   // The card sells the extension, so it never appears on the extension page.
   const onExtensionPage = pathname.startsWith("/extension");
-  const [wide, setWide] = useState(false);
+  // What the window has room for, measured once: a full rail, a half height
+  // one, or none. Which unit that means is decided at render from the codes.
+  const [room, setRoom] = useState<"full" | "short" | "none">("none");
   // A rail the network never filled. These sit in the margin at a fixed size
   // and are not offered a stand in, so when the banner does not arrive there
   // is nothing to show, and a column of empty grey with the word
@@ -61,15 +67,32 @@ export default function SideRails() {
   // one HTML file is served to every screen.
   useEffect(() => {
     const check = () =>
-      setWide(window.innerWidth >= MIN_WIDTH && window.innerHeight >= MIN_HEIGHT);
+      setRoom(
+        window.innerWidth < MIN_WIDTH
+          ? "none"
+          : window.innerHeight >= MIN_HEIGHT
+            ? "full"
+            : window.innerHeight >= SHORT_MIN_HEIGHT
+              ? "short"
+              : "none",
+      );
     const first = window.setTimeout(check, 0);
     return () => window.clearTimeout(first);
   }, []);
 
   if (!ADS_ENABLED) return null;
   if (pathname.startsWith("/admin")) return null;
-  if (!adsterraSizes.includes(SIZE)) return null;
-  if (!wide) return null;
+  // The full rail where the window is tall enough and a code for it exists,
+  // otherwise the half height one, otherwise nothing.
+  const has = (size: string) => adsterraSizes.includes(size);
+  const size =
+    room === "full" && has(FULL_SIZE)
+      ? FULL_SIZE
+      : room !== "none" && has(SHORT_SIZE)
+        ? SHORT_SIZE
+        : null;
+  if (!size) return null;
+  const railHeight = size === SHORT_SIZE ? 300 : AD_SLOTS.railLeft.height;
 
   // One empty rail carries a word about the extension instead of nothing.
   //
@@ -100,7 +123,7 @@ export default function SideRails() {
               be a lie to the visitor and to the network. */}
           <div
             className="flex flex-col justify-between rounded-xl border border-black/10 bg-white p-4 text-center dark:border-white/10 dark:bg-neutral-950"
-            style={{ width: AD_SLOTS.railLeft.maxWidth, height: AD_SLOTS.railLeft.height }}
+            style={{ width: AD_SLOTS.railLeft.maxWidth, height: railHeight }}
           >
             <div>
               <p className="font-display text-base font-bold leading-tight text-neutral-900 dark:text-white">
@@ -136,7 +159,7 @@ export default function SideRails() {
               frames.current[slot] = el;
             }}
             title="Advertisement"
-            src={`/ads/frame?slot=${slot}&size=${SIZE}`}
+            src={`/ads/frame?slot=${slot}&size=${size}`}
             // The same sealed frame as every other banner: no allow-same-origin,
             // so the ad script gets an origin of its own and can reach neither
             // the admin API nor anything this site keeps in storage.
@@ -146,7 +169,7 @@ export default function SideRails() {
               border: 0,
               display: "block",
               width: AD_SLOTS[slot].maxWidth,
-              height: AD_SLOTS[slot].height,
+              height: railHeight,
             }}
           />
         </div>

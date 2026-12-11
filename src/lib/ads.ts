@@ -21,7 +21,14 @@ export const SHOW_AD_PLACEHOLDERS = process.env.NODE_ENV !== "production";
  * than taken from a request: the frame route turns one of these into a script
  * tag, so the set it will accept is written down in the code.
  */
-export const ADSTERRA_SIZES = ["728x90", "300x250", "320x50", "160x600"] as const;
+export const ADSTERRA_SIZES = [
+  "728x90",
+  "468x60",
+  "320x50",
+  "300x250",
+  "160x600",
+  "160x300",
+] as const;
 export type AdsterraSize = (typeof ADSTERRA_SIZES)[number];
 
 export function isAdsterraSize(value: string): value is AdsterraSize {
@@ -52,6 +59,19 @@ export type AdPlacement = {
    */
   bannerMobile?: AdsterraSize;
   /**
+   * Adsterra banner size from 520px to 767px wide, which is a tablet or a phone
+   * on its side. A 468x60 fits there and a 320x50 leaves most of the row empty.
+   * Used only when a code of this size exists; otherwise the screen gets
+   * bannerMobile as before. Below 520px a 468 does not fit between the margins.
+   */
+  bannerTablet?: AdsterraSize;
+  /**
+   * Adsterra banner size for a window too short for the full one. The side
+   * rails are 600px tall and need a window of 700px; a half height 160x300
+   * rail fits windows from 400px, which a full one would have to skip.
+   */
+  bannerShort?: AdsterraSize;
+  /**
    * A box pinned to an edge of the screen at exactly the banner's size, which
    * a stand in must not be put into: anything taller is clipped, and a unit
    * the network sees as part hidden is one it stops serving into. The slots
@@ -60,6 +80,24 @@ export type AdPlacement = {
   fixedBox?: boolean;
 };
 
+const LEADERBOARD = {
+  height: 100,
+  maxWidth: 728,
+  banner: "728x90",
+  bannerTablet: "468x60",
+  bannerMobile: "320x50",
+} as const satisfies AdPlacement;
+
+// 160x600 in a window of 700px or more, a 160x300 half height one in a shorter
+// window (see SideRails).
+const RAIL = {
+  height: 600,
+  maxWidth: 160,
+  banner: "160x600",
+  bannerShort: "160x300",
+  fixedBox: true,
+} as const satisfies AdPlacement;
+
 // Heights allow for the tallest standard creative the network may serve into
 // each slot, not just the nominal size. An iframe clips its own contents no
 // matter what the page around it does, so a 320x100 mobile banner in a 90px
@@ -67,18 +105,18 @@ export type AdPlacement = {
 // stops paying into it. The extra height costs nothing when a shorter banner
 // is served, because the frame is what reserves the space either way.
 export const AD_SLOTS = {
-  // Leaderboards: 728x90 on desktop, 320x50 on a phone.
-  homeTop: { height: 100, maxWidth: 728, banner: "728x90", bannerMobile: "320x50" },
-  homeBottom: { height: 100, maxWidth: 728, banner: "728x90", bannerMobile: "320x50" },
-  toolTop: { height: 100, maxWidth: 728, banner: "728x90", bannerMobile: "320x50" },
-  toolBottom: { height: 100, maxWidth: 728, banner: "728x90", bannerMobile: "320x50" },
+  // Leaderboards: 728x90 on desktop, 468x60 on a tablet, 320x50 on a phone.
+  homeTop: LEADERBOARD,
+  homeBottom: LEADERBOARD,
+  toolTop: LEADERBOARD,
+  toolBottom: LEADERBOARD,
   // Rectangles. The box keeps the 280px it reserved for the old 336x280 units,
   // so the page does not move; a 300x250 fits a phone as it is.
   homeMid: { height: 280, maxWidth: 336, banner: "300x250" },
   toolMid: { height: 280, maxWidth: 336, banner: "300x250" },
 
   // The extension page is a real page with real content and had nothing on it.
-  extensionTop: { height: 100, maxWidth: 728, banner: "728x90", bannerMobile: "320x50" },
+  extensionTop: LEADERBOARD,
   extensionBottom: { height: 280, maxWidth: 336, banner: "300x250" },
 
   // The wait while the server makes the file. A visitor who pressed Save has
@@ -97,8 +135,8 @@ export const AD_SLOTS = {
   // empty margin on both sides doing nothing. These sit in it: they cover no
   // text, need no close button, and follow the visitor down like the phone
   // bar does. Below 1440px they are not rendered at all.
-  railLeft: { height: 600, maxWidth: 160, banner: "160x600", fixedBox: true },
-  railRight: { height: 600, maxWidth: 160, banner: "160x600", fixedBox: true },
+  railLeft: RAIL,
+  railRight: RAIL,
 
 } satisfies Record<string, AdPlacement>;
 

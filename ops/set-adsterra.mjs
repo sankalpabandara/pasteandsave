@@ -2,6 +2,7 @@
 // Point the site's Adsterra ads at a new set of codes.
 //
 //   node ops/set-adsterra.mjs 728x90=<script url> 300x250=<url> 320x50=<url>
+//   node ops/set-adsterra.mjs 468x60=<script url> 160x300=<url>
 //   node ops/set-adsterra.mjs socialbar=<script url> native=<script url>
 //
 // The Social Bar and the Native Banner can also be pasted into the admin panel,
@@ -24,14 +25,14 @@ import path from "node:path";
 const ROOT = process.env.SITE_ROOT || "/opt/pasteandsave";
 const SETTINGS = path.join(ROOT, "data", "site-settings.json");
 const ENV = path.join(ROOT, ".env.local");
-const SIZES = ["728x90", "300x250", "320x50", "160x600"];
+const SIZES = ["728x90", "468x60", "320x50", "300x250", "160x600", "160x300"];
 // Formats stored as a plain script address rather than a banner unit.
 const FORMATS = { socialbar: "socialBar", native: "native" };
 
 const args = process.argv.slice(2);
 if (args.length === 0) {
   console.error(
-    "usage: node ops/set-adsterra.mjs [728x90=<url>] [300x250=<url>] [320x50=<url>] [socialbar=<url>] [native=<url>]",
+    "usage: node ops/set-adsterra.mjs [728x90=<url>] [468x60=<url>] [320x50=<url>] [300x250=<url>] [160x600=<url>] [160x300=<url>] [socialbar=<url>] [native=<url>]",
   );
   process.exit(1);
 }
