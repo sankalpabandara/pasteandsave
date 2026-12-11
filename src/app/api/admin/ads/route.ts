@@ -31,8 +31,6 @@ const CODES = [
   { key: "socialBar", title: "Social Bar", needsKey: false },
   { key: "native", title: "Native Banner", needsKey: true },
   { key: "popunder", title: "Popunder", needsKey: false },
-  { key: "interstitial", title: "Interstitial", needsKey: false },
-  { key: "inPagePush", title: "In-Page Push", needsKey: false },
 ] as const;
 
 /**

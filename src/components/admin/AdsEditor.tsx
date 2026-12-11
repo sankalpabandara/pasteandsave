@@ -40,8 +40,6 @@ type SettingsView = {
   adsterra?: AdsterraView;
   socialBar?: string;
   popunder?: string;
-  interstitial?: string;
-  inPagePush?: string;
   native?: string;
   gaId?: string;
 };
@@ -69,29 +67,19 @@ const CODE_FIELDS = [
     needsKey: false,
     text: "Opens the advertiser in a background tab. Loaded only once a visitor has formats in front of them, so it answers the click on Save rather than a click on the way in. Adsterra decides how often one visitor sees it.",
   },
-  {
-    key: "interstitial",
-    id: "interstitial",
-    title: "Interstitial",
-    needsKey: false,
-    text: "A full screen ad the visitor dismisses, on public pages. The highest paying format that still leaves the page reachable.",
-  },
-  {
-    key: "inPagePush",
-    id: "in-page-push",
-    title: "In-Page Push",
-    needsKey: false,
-    text: "Notification style cards drawn inside the page. Needs no permission from the browser, unlike real push.",
-  },
 ] as const;
+
+// Only formats this Adsterra account can actually create are listed. The
+// account offers no Interstitial and no In-Page Push (checked 2026-12-12; the
+// Social Bar covers in-page push), so a box for either could only ever sit
+// empty. The page still knows how to load them, so if Adsterra ever adds them
+// the box comes back by adding an entry here and to CODES in the admin API.
 
 type CodeKey = (typeof CODE_FIELDS)[number]["key"];
 const EMPTY_CODES: Record<CodeKey, string> = {
   socialBar: "",
   native: "",
   popunder: "",
-  interstitial: "",
-  inPagePush: "",
 };
 
 function codesFrom(d: SettingsView): Record<CodeKey, string> {
