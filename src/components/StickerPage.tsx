@@ -11,6 +11,7 @@ import NativeSlot from "@/components/ads/NativeSlot";
 import { CARD, NUMBER } from "@/components/sticker-styles";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 import { downloaderText, getDict } from "@/i18n";
+import { agentAlternate } from "@/i18n/meta";
 import type { GuideSection } from "@/content/audio-sticker-guide";
 
 // The sound sticker pages share one layout: the tool, a few quick steps, the
@@ -47,7 +48,7 @@ export function stickerMetadata(c: StickerPageContent): Metadata {
     description: c.meta.description,
     keywords: c.meta.keywords,
     // English only for now, so it names no other languages.
-    alternates: { canonical: c.path },
+    alternates: { canonical: c.path, types: agentAlternate(c.path) },
     openGraph: {
       title: c.meta.title,
       description: c.meta.description,

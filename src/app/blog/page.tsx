@@ -7,6 +7,7 @@ import BlogCover from "@/components/BlogCover";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 import { CATEGORIES, POSTS, countWord, coverOf, postsIn } from "@/lib/blog";
 import { readingMinutes } from "@/lib/markdown";
+import { agentAlternate } from "@/i18n/meta";
 
 const TITLE = "Video Download Guides and Tips | PasteAndSave Blog";
 const DESCRIPTION =
@@ -18,7 +19,7 @@ const SHARE_IMAGE = coverOf(POSTS[0]);
 export const metadata: Metadata = {
   title: TITLE,
   description: DESCRIPTION,
-  alternates: { canonical: "/blog" },
+  alternates: { canonical: "/blog", types: agentAlternate("/blog") },
   openGraph: {
     title: TITLE,
     description: DESCRIPTION,

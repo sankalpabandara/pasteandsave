@@ -1,0 +1,4 @@
+# The frozen question bank is verified by a SHA-256 of its exact bytes, so git
+# must never rewrite its line endings on any machine.
+docs/ai-visibility/question-bank.csv -text
+docs/ai-visibility/question-bank.sha256 -text

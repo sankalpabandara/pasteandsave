@@ -96,6 +96,16 @@ const nextConfig: NextConfig = {
     return {
       beforeFiles: [
         { source: "/:key([a-fA-F0-9-]{8,64}).txt", destination: "/indexnow/:key" },
+        // A page asked for as Markdown is served by the agent view. proxy.ts
+        // decides (Accept header, verified agents) and marks the request; this
+        // only carries the decision out. It is a config rewrite for the same
+        // reason as the language ones below: a rewrite made inside the proxy
+        // is an absolute URL and is fetched over HTTP in production.
+        {
+          source: "/:path*",
+          has: [{ type: "header", key: "x-agent-view", value: "(negotiated|verified)" }],
+          destination: "/agent/:path*",
+        },
         // /es/tiktok-video-downloader is served by /tiktok-video-downloader.
         // proxy.ts has already read the prefix and set x-locale; it runs
         // before these rewrites, and these are internal by construction.

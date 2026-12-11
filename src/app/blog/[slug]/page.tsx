@@ -21,6 +21,7 @@ import {
 } from "@/lib/blog";
 import { IMAGES } from "@/content/blog/images";
 import { readingMinutes, renderMarkdown, tableOfContents } from "@/lib/markdown";
+import { agentAlternate } from "@/i18n/meta";
 
 export const dynamicParams = false;
 
@@ -48,7 +49,7 @@ export async function generateMetadata({
     title: post.seoTitle,
     description: post.description,
     keywords: post.keywords,
-    alternates: { canonical: path },
+    alternates: { canonical: path, types: agentAlternate(path) },
     openGraph: {
       title: post.title,
       description: post.description,

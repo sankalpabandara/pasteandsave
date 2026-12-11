@@ -3,6 +3,9 @@ import type { NextRequest } from "next/server";
 import { adPolicy } from "@/lib/ad-policy";
 import { countryOf } from "@/lib/geoip";
 import { clientIp } from "@/lib/rate-limit";
+import { pageWithAgentView } from "@/lib/agent-view";
+import { isVerifiedAutoAgent, warmAgentLists } from "@/lib/agent-ips";
+import { agentPath, negotiate } from "@/lib/negotiate";
 import {
   DEFAULT_LOCALE,
   LANG_COOKIE,
@@ -40,6 +43,42 @@ const AD_DOMAINS = (process.env.AD_NETWORK_DOMAINS || "")
 const isDev = process.env.NODE_ENV !== "production";
 
 const YEAR_SECONDS = 365 * 24 * 60 * 60;
+
+// Pages with an agent view (see src/lib/agent-view.ts) can answer with HTML or
+// Markdown at the same address. The decision is made here, from the Accept
+// header; the Markdown itself is served by /agent/[[...path]], reached by a
+// beforeFiles rewrite in next.config.ts that matches the x-agent-view header
+// this file sets. Never NextResponse.rewrite: see the note in next.config.ts.
+//
+// Handing Markdown to a verified agent that states no preference is off until
+// AGENT_AUTO_VIEW=1. Its address lists are fetched ahead of the first request.
+const AUTO_AGENT_VIEW = process.env.AGENT_AUTO_VIEW === "1";
+if (AUTO_AGENT_VIEW) void warmAgentLists();
+
+/** A page read by a client, as opposed to the router fetching data for one. */
+function isDocumentRead(request: NextRequest): boolean {
+  if (request.method !== "GET" && request.method !== "HEAD") return false;
+  return !request.headers.get("rsc") && !request.headers.get("next-router-prefetch");
+}
+
+function alternateLink(page: string): string {
+  return `<${agentPath(page)}>; rel="alternate"; type="text/markdown"`;
+}
+
+function notAcceptable(page: string): NextResponse {
+  return new NextResponse(
+    `406 Not Acceptable\n\nThis page is available as text/html and as text/markdown. Its Markdown version is at ${agentPath(page)}.\n`,
+    {
+      status: 406,
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        Vary: "Accept",
+        Link: alternateLink(page),
+        "Cache-Control": "no-store",
+      },
+    },
+  );
+}
 
 /** A page load typed or clicked by a person, as opposed to the router fetching data for one. */
 function isPageLoad(request: NextRequest): boolean {
@@ -87,6 +126,24 @@ export function proxy(request: NextRequest) {
         redirect.cookies.set(LANG_COOKIE, locale, { path: "/", maxAge: YEAR_SECONDS, sameSite: "lax" });
       }
       return redirect;
+    }
+  }
+
+  // Content negotiation for pages with an agent view. Only reads of the page
+  // itself take part: the router's data requests, writes, the API, assets and
+  // the /agent address (always Markdown) never do.
+  const agentPage = isDocumentRead(request) ? pageWithAgentView(url.pathname) : null;
+  if (agentPage) {
+    const choice = negotiate(request.headers.get("accept"));
+    if (choice.kind === "none") return notAcceptable(agentPage);
+    const verified =
+      !choice.decisive && AUTO_AGENT_VIEW && isVerifiedAutoAgent(request.headers.get("user-agent"), clientIp(request));
+    if (choice.kind === "markdown" || verified) {
+      const agentHeaders = new Headers(request.headers);
+      // "verified" tells the route this was decided from who is asking, not
+      // from what was asked for, so it must not be cached or shared.
+      agentHeaders.set("x-agent-view", choice.kind === "markdown" ? "negotiated" : "verified");
+      return NextResponse.next({ request: { headers: agentHeaders } });
     }
   }
 
@@ -172,6 +229,8 @@ export function proxy(request: NextRequest) {
   headers.set("x-nonce", nonce);
   // Always set, so a visitor cannot pick a language by sending the header.
   headers.set("x-locale", prefixed ?? DEFAULT_LOCALE);
+  // Likewise the agent view marker: only the decision above may set it.
+  headers.delete("x-agent-view");
 
   // /es/tiktok-video-downloader is served by the same page as
   // /tiktok-video-downloader, which reads the language from x-locale. The
@@ -181,6 +240,15 @@ export function proxy(request: NextRequest) {
   // language on the way (see next.config.ts).
   const response = NextResponse.next({ request: { headers } });
   response.headers.set("Content-Security-Policy", csp);
+  if (agentPage) {
+    // Says where the other form is. Vary: Accept cannot be added here: Next's
+    // page template calls res.setHeader("Vary", ...) after the proxy runs and
+    // replaces whatever was set (checked on the 16.3 production build). What
+    // keeps the two forms apart in a cache is that pages are sent
+    // "private, no-store"; the Markdown route and the 406 carry Vary: Accept
+    // themselves. A CDN that ignores no-store would need Accept in its key.
+    response.headers.append("Link", alternateLink(agentPage));
+  }
   return response;
 }
 

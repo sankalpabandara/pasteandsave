@@ -6,7 +6,7 @@ import { SITE_NAME } from "@/lib/site";
 import { isTranslatedPath, localePath } from "@/lib/i18n";
 import { getLocale } from "@/i18n/server";
 import { getDict, localizedTool } from "@/i18n";
-import { languageAlternates } from "@/i18n/meta";
+import { agentAlternate, languageAlternates } from "@/i18n/meta";
 
 export const dynamicParams = false;
 
@@ -29,7 +29,9 @@ export async function generateMetadata({
     description: tool.description,
     keywords: tool.keywords,
     // Only pages that exist in every language list the others.
-    alternates: isTranslatedPath(path) ? languageAlternates(path, locale) : { canonical: path },
+    alternates: isTranslatedPath(path)
+      ? languageAlternates(path, locale)
+      : { canonical: path, types: agentAlternate(path) },
     openGraph: {
       title: tool.title,
       description: tool.description,

@@ -6,6 +6,7 @@ import JsonLd from "@/components/JsonLd";
 import AdSlot from "@/components/ads/AdSlot";
 import SupportedSiteList from "@/components/SupportedSiteList";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
+import { agentAlternate } from "@/i18n/meta";
 import { SUPPORTED_SITES, SUPPORTED_SITES_BUILT, SUPPORTED_SITES_SOURCE } from "@/lib/supported-sites";
 
 // Served fresh like the other pages that carry ad slots, so a unit reassigned
@@ -27,7 +28,7 @@ const built = new Date(`${SUPPORTED_SITES_BUILT}T00:00:00Z`).toLocaleDateString(
 export const metadata: Metadata = {
   title: `Supported Sites: All ${pretty} Sites PasteAndSave Can Download`,
   description: `The full list of ${pretty} websites PasteAndSave can save video and audio from, named one by one. Generated from the downloader itself, not a marketing number.`,
-  alternates: { canonical: "/supported-sites" },
+  alternates: { canonical: "/supported-sites", types: agentAlternate("/supported-sites") },
 };
 
 export default function SupportedSitesPage() {
