@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { lookupLimiter, QUEUE_WAIT_MS } from "./concurrency";
 import { clearInfo, putInfo } from "./info-cache";
 import { noteProxyRefused, onProxySwapped, rotateProxyNow, rotateScriptPath } from "./proxy-health";
-import { markExitBad, markExitBadFor, pickExit, poolActive } from "./proxy-pool";
+import { markExitBad, markExitBadFor, markExitGood, pickExit, poolActive } from "./proxy-pool";
 
 // Cached lookups hold links signed for the proxy's address. Once it has a new
 // one they would all be refused, so they go.
@@ -1240,6 +1240,7 @@ async function fetchInfoOnce(url: string, exit?: string): Promise<YtDlpInfo> {
         timeout,
       );
       putInfo(url, stdout, exit);
+      if (exit && yt) markExitGood(exit);
       return parseInfoJson(stdout);
     } catch (err) {
       // Through a pool exit, a refusal goes straight back to fetchInfo, which

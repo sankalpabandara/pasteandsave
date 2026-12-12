@@ -55,6 +55,22 @@ test("a slow download is only moved when there is another exit to move to", () =
   assert.equal(pool.anotherExit([A]), false);
 });
 
+test("an exit YouTube just answered through is noted for the manager, at most once a minute", () => {
+  const goodDir = path.join(dir, "warp-pool-good");
+  const note = path.join(goodDir, "ps-warp-2");
+  const t = Date.now();
+  pool.markExitGood(C, t);
+  assert.ok(fs.existsSync(note));
+  fs.rmSync(note);
+  pool.markExitGood(C, t + 30_000);
+  assert.ok(!fs.existsSync(note), "a second note inside a minute is not written");
+  pool.markExitGood(C, t + 61_000);
+  assert.ok(fs.existsSync(note));
+  // An address that is not in the pool leaves no note.
+  pool.markExitGood("socks5h://127.0.0.1:49999", t);
+  assert.deepEqual(fs.readdirSync(goodDir), ["ps-warp-2"]);
+});
+
 test("an exit refused here is left out at once and reported to the manager", () => {
   pool.markExitBad(C);
   assert.deepEqual(pool.healthyExits(), [A]);

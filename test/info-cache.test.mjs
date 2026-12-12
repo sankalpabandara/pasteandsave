@@ -9,7 +9,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { putInfo, takeInfo, infoCacheSize } from "../src/lib/info-cache.ts";
+import { putInfo, takeInfo, infoFor, infoCacheSize } from "../src/lib/info-cache.ts";
 
 const URL_A = "https://www.youtube.com/watch?v=aaaaaaaaaaa";
 const URL_B = "https://www.youtube.com/watch?v=bbbbbbbbbbb";
@@ -17,6 +17,23 @@ const URL_B = "https://www.youtube.com/watch?v=bbbbbbbbbbb";
 test("what the lookup stored is what the download gets", () => {
   putInfo(URL_A, '{"id":"a"}');
   assert.equal(takeInfo(URL_A), '{"id":"a"}');
+});
+
+test("a download reuses the lookup's links only on the exit that fetched them", () => {
+  // YouTube signs links for the address that asked. On 12 December reusing
+  // them on the same exit took a 1080p download from 12.4 s to 6.5 s.
+  const EXIT_1 = "socks5h://127.0.0.1:40001";
+  const EXIT_2 = "socks5h://127.0.0.1:40002";
+  const URL_C = "https://www.youtube.com/watch?v=ccccccccccc";
+  putInfo(URL_C, '{"id":"c"}', EXIT_1);
+  assert.equal(infoFor(URL_C, EXIT_1), '{"id":"c"}');
+  assert.equal(infoFor(URL_C, EXIT_2), null);
+  assert.equal(infoFor(URL_C, undefined), null);
+  // A lookup through the single configured proxy matches a download through it.
+  const URL_D = "https://www.youtube.com/watch?v=ddddddddddd";
+  putInfo(URL_D, '{"id":"d"}');
+  assert.equal(infoFor(URL_D, undefined), '{"id":"d"}');
+  assert.equal(infoFor(URL_D, EXIT_1), null);
 });
 
 test("a url that was never looked up is a miss, not an error", () => {

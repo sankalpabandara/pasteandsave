@@ -58,6 +58,18 @@ export function infoExit(url: string): string | undefined {
   return entry.exit;
 }
 
+/**
+ * The JSON a lookup fetched for this URL through this same exit, if it is
+ * still fresh. Undefined on both sides means the single configured proxy.
+ * Links are signed for the address that fetched them, so an entry from any
+ * other exit is no use to a download going out of this one.
+ */
+export function infoFor(url: string, exit: string | undefined): string | null {
+  const raw = takeInfo(url);
+  if (raw === null) return null;
+  return cache.get(url)?.exit === exit ? raw : null;
+}
+
 /** The JSON a lookup already fetched for this URL, if it is still fresh. */
 export function takeInfo(url: string): string | null {
   const entry = cache.get(url);

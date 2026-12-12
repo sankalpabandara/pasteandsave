@@ -28,8 +28,8 @@ import { noteProxyRefused, proxyGeneration, rotateProxyNow } from "./proxy-healt
 import { BusyError, VisitorBusyError, jobLimiter, jobsPerVisitor } from "./concurrency";
 import { pickProbeUrl, cdnAcceptsDirect } from "./cdn-probe";
 import { recordProxyUsage } from "./proxy-budget";
-import { infoExit, takeInfo } from "./info-cache";
-import { anotherExit, markExitBad, markExitBadFor, pickExit, poolActive } from "./proxy-pool";
+import { infoExit, infoFor, takeInfo } from "./info-cache";
+import { anotherExit, markExitBad, markExitBadFor, markExitGood, pickExit, poolActive } from "./proxy-pool";
 import { hostNeedsProxy, shouldTryDirect } from "./proxy-routing";
 import {
   WEBP_LADDER,
@@ -762,10 +762,12 @@ export function startJob(opts: StartJobOptions): string {
   // start fixes. One that survives a fresh start with new links is the
   // address, and only a new one helps.
   //
-  // YouTube downloads now always fetch fresh links in the same run (see the
-  // start of the job below), so for YouTube there is no stale-link case left:
-  // a 403 on the file is the address, the first time.
-  const mediaRefused = (stderr: string) => isYouTube(opts.url) && /HTTP Error 403/i.test(stderr);
+  // A YouTube download that fetched its own links and still got a 403 is the
+  // address. One that used the links the lookup saved (see the start of the job
+  // below) may only have stale links, so it first starts again with fresh ones
+  // on the same exit, and only a 403 after that counts against the address.
+  const mediaRefused = (stderr: string, fromSaved: boolean) =>
+    isYouTube(opts.url) && !fromSaved && /HTTP Error 403/i.test(stderr);
   // Which proxy address this download began on. If it changes underneath, the
   // links it holds were signed for an address that is gone.
   const startGeneration = proxyGeneration();
@@ -782,6 +784,8 @@ export function startJob(opts: StartJobOptions): string {
   // for crawling. Reset at the start of every run.
   let downloadStartedAt = 0;
   let slowExit = false;
+  // Whether the current run uses links saved by an earlier extraction.
+  let savedLinks = false;
 
   const finish = () => {
     clearTimeout(killTimer);
@@ -834,6 +838,7 @@ export function startJob(opts: StartJobOptions): string {
   const run = (proxyFlags: string[], infoJson: string | null = null) => {
     downloadStartedAt = 0;
     slowExit = false;
+    savedLinks = infoJson !== null;
     const child = spawn(YTDLP_PATH, buildArgs(proxyFlags, infoJson), {
       windowsHide: true,
       detached: OWN_GROUP,
@@ -859,8 +864,9 @@ export function startJob(opts: StartJobOptions): string {
     });
 
     child.on("close", async (code) => {
-      // Read now: the next run resets it.
+      // Read now: the next run resets them.
       const wasSlow = slowExit;
+      const fromSaved = savedLinks;
       if (code !== 0) {
         // A rejected proxy login means the sticky session suffix was not
         // understood by the provider, not that the site refused us.
@@ -942,7 +948,7 @@ export function startJob(opts: StartJobOptions): string {
         const maxFreshStarts = currentExit ? 4 : 2;
         if (freshStarts < maxFreshStarts && proxyFlags.length > 0 && job.status !== "error") {
           // A crawling exit is treated like a refused one: leave it for another.
-          const addressRefused = isAddressRefused(stderrTail) || mediaRefused(stderrTail) || wasSlow;
+          const addressRefused = isAddressRefused(stderrTail) || mediaRefused(stderrTail, fromSaved) || wasSlow;
           // So is an exit that could not be reached or went quiet: the next
           // exit is as good, and the visitor should not be the one to retry.
           // Unlike a refusal, this never swaps the host's own address below,
@@ -1017,7 +1023,7 @@ export function startJob(opts: StartJobOptions): string {
         );
         // A download that has to extract again meets the same bot wall a
         // lookup does, so it reports a refused proxy address the same way.
-        if (proxyFlags.length > 0 && (isAddressRefused(stderrTail) || mediaRefused(stderrTail))) {
+        if (proxyFlags.length > 0 && (isAddressRefused(stderrTail) || mediaRefused(stderrTail, fromSaved))) {
           noteProxyRefused(safeHost(opts.url));
         }
         if (job.status !== "error") {
@@ -1084,6 +1090,7 @@ export function startJob(opts: StartJobOptions): string {
         job.filename = `${sanitizeFilename(opts.title)}${ext}`;
         job.percent = 100;
         job.status = "done";
+        if (currentExit && isYouTube(opts.url)) markExitGood(currentExit);
       } catch {
         job.status = "error";
         job.error = "The file couldn't be prepared. Please try another quality.";
@@ -1167,14 +1174,31 @@ export function startJob(opts: StartJobOptions): string {
     return id;
   }
 
-  // YouTube fetches fresh links and the file in one run through its exit.
-  // The two-step path below exists to save metered proxy traffic by fetching
-  // media directly when the CDN allows it, which never happens for YouTube
-  // and costs nothing through WARP. And the links the lookup saved were being
-  // refused on first use: on 15 October every YouTube download failed once
-  // with a 403 and only worked after starting again, adding seconds to each.
+  // YouTube downloads the file through its exit in one run, using the links
+  // the lookup fetched seconds ago through that same exit. Measured on
+  // 2026-12-12 with a 1080p video: 6.5 s against 12.4 s for reading the page
+  // again, and one request to YouTube per download instead of two, which is
+  // what gets an address refused. On 15 October saved links were refused on
+  // first use, which is why this once always read the page again; a 403 on
+  // saved links now starts again with fresh links on the same exit (see
+  // mediaRefused), so the worst case is what every download used to cost.
+  // Without saved links for this exit it reads the page itself, as before.
+  // The two-step path below exists to fetch media directly when the CDN
+  // allows it, which never happens for YouTube.
   if (isYouTube(opts.url)) {
     void recordProxyUsage(opts.mode);
+    const saved = infoFor(opts.url, currentExit);
+    if (saved !== null) {
+      const target = path.join(tmpDir, INFO_NAME);
+      try {
+        fs.writeFileSync(target, saved);
+        console.log(`[job ${id}] host=${safeHost(opts.url)} media=proxied reused`);
+        run(jobProxy, target);
+        return id;
+      } catch {
+        // Could not stage it; read the page as before.
+      }
+    }
     console.log(`[job ${id}] host=${safeHost(opts.url)} media=proxied fresh`);
     run(jobProxy);
     return id;

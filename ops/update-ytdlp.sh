@@ -17,6 +17,15 @@ APP_NAME="${APP_NAME:-pasteandsave}"
 ALERT_EMAIL="${ALERT_EMAIL:-}"
 # Short, stable, public video used only to prove extraction still works.
 SELFTEST_URL="${SELFTEST_URL:-https://www.youtube.com/watch?v=jNQXAC9IVRw}"
+# On Linux the unpacked build is installed here, and bin/yt-dlp is a two line
+# launcher for it. The single-file build unpacks about 95 MB into /tmp on every
+# run, which measured 2.0 s before yt-dlp did anything against 0.9 s unpacked
+# (2026-12-12), and a YouTube download runs yt-dlp at least twice, lookup and
+# download. It sits outside the app because the production build copies all of
+# bin/ into its output: hundreds of files there would be copied on every
+# deploy, and one replaced mid-copy would kill the build.
+DIST="${YTDLP_DIST:-$(dirname "$APP_DIR")/pasteandsave-yt-dlp}"
+POOL_FILE="${WARP_POOL_FILE:-$APP_DIR/data/warp-pool.json}"
 
 stamp() { date "+%Y-%m-%d %H:%M:%S"; }
 
@@ -73,9 +82,22 @@ _download_attempt() {
   return 1
 }
 
+# Two exits the WARP pool lists as healthy, the same list the site uses. The
+# single proxy alone is the address YouTube refuses most often: from 8 to 12
+# December it failed this test every night while visitors were downloading
+# through the pool.
+pool_exits() {
+  grep -oE '"proxy":"socks5h?://127\.0\.0\.1:[0-9]+","healthy":true' "$POOL_FILE" 2>/dev/null |
+    cut -d'"' -f4 | head -n 2
+}
+
 selftest() {
   _download_attempt && return 0
-  # Only worth a second attempt when there is a different address to try.
+  local exit_proxy
+  for exit_proxy in $(pool_exits); do
+    _download_attempt --proxy "$exit_proxy" && return 0
+  done
+  # Only worth another attempt when there is a different address to try.
   [ ${#PROXY_ARG[@]} -gt 0 ] && _download_attempt "${PROXY_ARG[@]}" && return 0
   return 1
 }
@@ -137,6 +159,60 @@ cp -f "$BIN" "$BACKUP" 2>/dev/null || true
 echo "$(stamp) updating yt-dlp (current: $before)"
 update_log="$(mktemp)"
 
+# --- the unpacked build -------------------------------------------------------
+
+is_launcher() { head -c 200 "$BIN" 2>/dev/null | grep -q 'Starts the unpacked yt-dlp build'; }
+
+# Points DIST/current at a build. A rename, so a yt-dlp starting at that moment
+# gets either the old build or the new one, never neither.
+point_at() { ln -sfn "$1" "$DIST/current.new" && mv -Tf "$DIST/current.new" "$DIST/current"; }
+
+write_launcher() {
+  printf '#!/bin/sh\n# Starts the unpacked yt-dlp build. Written by ops/update-ytdlp.sh.\nexec "%s" "$@"\n' \
+    "$DIST/current/$1" >"$BIN.new" && chmod +x "$BIN.new" && mv -f "$BIN.new" "$BIN"
+}
+
+install_unpacked() {
+  local new exe
+  mkdir -p "$DIST" || return 1
+  new="$DIST/$(date +%Y%m%d-%H%M%S)"
+  if curl -fL --max-time 300 -o "$new.zip" \
+    "https://github.com/yt-dlp/yt-dlp/releases/latest/download/$asset.zip" >>"$update_log" 2>&1 &&
+    mkdir -p "$new" && unzip -q -o "$new.zip" -d "$new" >>"$update_log" 2>&1; then
+    exe="$(find "$new" -maxdepth 1 -type f -name 'yt-dlp*' | head -n 1)"
+    if [ -n "$exe" ] && chmod +x "$exe" && "$exe" --version >/dev/null 2>&1; then
+      rm -f "$new.zip"
+      point_at "$new" && write_launcher "$(basename "$exe")" && return 0
+    fi
+  fi
+  rm -rf "$new" "$new.zip"
+  return 1
+}
+
+# Builds older than two hours that are neither in use nor the one to roll back
+# to. Two hours, because a download started on an old build may still be
+# reading its files.
+prune_dist() {
+  local d keep
+  keep="$(readlink "$DIST/current" 2>/dev/null || true)"
+  for d in "$DIST"/[0-9]*; do
+    [ -d "$d" ] || continue
+    if [ "$d" = "$keep" ] || [ "$d" = "${prev_dir:-}" ]; then continue; fi
+    [ -n "$(find "$d" -maxdepth 0 -mmin +120 2>/dev/null)" ] && rm -rf "$d"
+  done
+  find "$DIST" -maxdepth 1 -name '*.zip' -mmin +120 -delete 2>/dev/null
+}
+
+roll_back() {
+  [ -n "${prev_dir:-}" ] && [ -d "$prev_dir" ] && point_at "$prev_dir"
+  if [ -f "$BACKUP" ]; then
+    mv -f "$BACKUP" "$BIN"
+    chmod +x "$BIN"
+  fi
+}
+
+# --- fetching ------------------------------------------------------------------
+
 # Not `yt-dlp -U`. That replaces the binary in place, and on a live server the
 # binary is being executed constantly, so the write fails with "Text file busy"
 # (ETXTBSY). Linux will not open a file for writing while it is running. The
@@ -148,20 +224,13 @@ update_log="$(mktemp)"
 # and the next spawn gets the new one. No downtime, no need to stop the app.
 # Must match scripts/setup-bin.sh: the plain "yt-dlp" asset ships without
 # curl_cffi, so updating to it would silently remove browser impersonation.
+unpacked=0
 case "$(uname -s)/$(uname -m)" in
   Darwin/*)                  asset="yt-dlp_macos" ;;
-  Linux/x86_64|Linux/amd64)  asset="yt-dlp_linux" ;;
-  Linux/aarch64|Linux/arm64) asset="yt-dlp_linux_aarch64" ;;
+  Linux/x86_64|Linux/amd64)  asset="yt-dlp_linux"; unpacked=1 ;;
+  Linux/aarch64|Linux/arm64) asset="yt-dlp_linux_aarch64"; unpacked=1 ;;
   *)                         asset="yt-dlp" ;;
 esac
-if curl -fL --max-time 300 -o "$BIN.new"      "https://github.com/yt-dlp/yt-dlp/releases/latest/download/$asset" >"$update_log" 2>&1; then
-  chmod +x "$BIN.new"
-  mv -f "$BIN.new" "$BIN"
-else
-  echo "download failed" >>"$update_log"
-  rm -f "$BIN.new"
-fi
-after="$("$BIN" --version 2>/dev/null || echo unknown)"
 
 # What the newest release actually is. Without this, "before equals after" was
 # read as "already current", which is also what a silently failed update looks
@@ -171,6 +240,32 @@ after="$("$BIN" --version 2>/dev/null || echo unknown)"
 # being discarded.
 latest="$(curl -fsSL --max-time 20 https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest 2>/dev/null   | grep -o '"tag_name"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | cut -d'"' -f4)"
 
+# Set when this run moved from the single-file build to the unpacked one, which
+# is checked and rolled back like a new version even though the version is the
+# same.
+migrated=0
+prev_dir=""
+if [ "$unpacked" = 1 ]; then
+  prev_dir="$(readlink "$DIST/current" 2>/dev/null || true)"
+  prune_dist
+  was_launcher=0
+  is_launcher && was_launcher=1
+  if [ "$was_launcher" = 1 ] && [ -n "$latest" ] && [ "$before" = "$latest" ]; then
+    : # Current and unpacked already: nothing to fetch.
+  elif install_unpacked; then
+    [ "$was_launcher" = 0 ] && migrated=1
+  else
+    echo "download failed" >>"$update_log"
+  fi
+elif curl -fL --max-time 300 -o "$BIN.new"      "https://github.com/yt-dlp/yt-dlp/releases/latest/download/$asset" >"$update_log" 2>&1; then
+  chmod +x "$BIN.new"
+  mv -f "$BIN.new" "$BIN"
+else
+  echo "download failed" >>"$update_log"
+  rm -f "$BIN.new"
+fi
+after="$("$BIN" --version 2>/dev/null || echo unknown)"
+
 if [ -n "$latest" ] && [ "$after" != "$latest" ]; then
   alert "yt-dlp is not updating"     "Installed $after, newest release is $latest, and the update reported no error. The usual cause is the cron user being unable to replace $BIN. Last lines of the update output:
 $(tail -n 8 "$update_log")"
@@ -179,7 +274,7 @@ $(tail -n 8 "$update_log")"
 fi
 rm -f "$update_log"
 
-if [ "$before" = "$after" ]; then
+if [ "$before" = "$after" ] && [ "$migrated" = 0 ]; then
   echo "$(stamp) already current ($after)"
   # Still worth knowing if today's sites broke the version we are on.
   if ! selftest; then
@@ -190,28 +285,33 @@ if [ "$before" = "$after" ]; then
   exit 0
 fi
 
-echo "$(stamp) updated $before -> $after, running self-test"
+if [ "$migrated" = 1 ] && [ "$before" = "$after" ]; then
+  echo "$(stamp) switched $after to the unpacked build, running self-test"
+else
+  echo "$(stamp) updated $before -> $after, running self-test"
+fi
 if ! impersonation_ok; then
   echo "$(stamp) $after has no impersonation targets, rolling back to $before"
-  if [ -f "$BACKUP" ]; then
-    mv -f "$BACKUP" "$BIN"
-    chmod +x "$BIN"
-  fi
+  roll_back
   alert "yt-dlp update rolled back: no browser impersonation" \
     "Version $after ships without curl_cffi, which Dailymotion and similar sites require. Rolled back to $before. If this repeats, the install may have been switched to a build variant that omits impersonation; the Linux standalone release (yt-dlp_linux) includes it."
   exit 1
 fi
 if selftest; then
-  echo "$(stamp) self-test passed on $after, restarting app"
-  pm2 restart "$APP_NAME" --update-env >/dev/null 2>&1
+  if [ "$before" = "$after" ]; then
+    # Same version, new build: every spawn already gets it, nothing to restart.
+    echo "$(stamp) self-test passed on the unpacked $after"
+  else
+    echo "$(stamp) self-test passed on $after, restarting app"
+    pm2 restart "$APP_NAME" --update-env >/dev/null 2>&1
+  fi
   rm -f "$BACKUP"
   exit 0
 fi
 
 echo "$(stamp) self-test FAILED on $after, rolling back to $before"
-if [ -f "$BACKUP" ]; then
-  mv -f "$BACKUP" "$BIN"
-  chmod +x "$BIN"
+if [ -f "$BACKUP" ] || [ -n "$prev_dir" ]; then
+  roll_back
   if selftest; then
     alert "yt-dlp update rolled back" \
       "Update $before -> $after broke extraction. Rolled back to $before, which works. No action needed unless downloads misbehave."

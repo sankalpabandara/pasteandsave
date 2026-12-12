@@ -39,10 +39,16 @@ POOL_FILE="${WARP_POOL_FILE:-$APP_DIR/data/warp-pool.json}"
 # deploy was blocked until the next commit. Runtime scratch does not belong
 # under the directory being built.
 SUSPECT_DIR="${WARP_POOL_SUSPECT_DIR:-/var/lib/pasteandsave/warp-pool-suspect}"
+# Notes from the site that YouTube answered a visitor through an exit
+# (src/lib/proxy-pool.ts, markExitGood). One newer than the exit's last check
+# counts as a passed test, so a busy exit is never tested at all.
+GOOD_DIR="${WARP_POOL_GOOD_DIR:-$(dirname "$SUSPECT_DIR")/warp-pool-good}"
 # A healthy exit is retested this often. Each test is a real YouTube request,
-# and testing much more often than visitors use an exit would itself draw
-# YouTube's attention. Exits the site reports are tested at once.
-CHECK_EVERY="${WARP_POOL_CHECK_EVERY:-1800}"
+# and on 2026-12-12 these tests were most of the YouTube traffic from these
+# addresses: about 950 a day against 73 from visitors, the same short download
+# every half hour from each address. Hourly halves that. A refusal a visitor
+# meets is reported by the site and tested at once, so nothing waits an hour.
+CHECK_EVERY="${WARP_POOL_CHECK_EVERY:-3600}"
 # New registrations tried for one refused exit before it waits for next time.
 MAX_SWAPS="${WARP_POOL_MAX_SWAPS:-6}"
 # How long an exit that is down rests before trying again. Every try is a new
@@ -208,6 +214,10 @@ check() {
   if [ ! -f "$SUSPECT_DIR/$name" ]; then
     if [ "$status" = healthy ]; then
       [ "$since" -lt "$CHECK_EVERY" ] && return 0
+      if [ -f "$GOOD_DIR/$name" ] && [ "$(stat -c %Y "$GOOD_DIR/$name" 2>/dev/null || echo 0)" -gt "$checked" ]; then
+        write_state "$name" healthy "$addr"
+        return 0
+      fi
     else
       [ "$since" -lt "$(rest_for)" ] && return 0
     fi

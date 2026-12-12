@@ -178,10 +178,40 @@ export function markExitBad(proxy: string, now = Date.now()): void {
   }
 }
 
+// Beside the suspect notes, so the server's setting for one places both.
+function goodDir(): string {
+  return path.join(path.dirname(suspectDir()), "warp-pool-good");
+}
+
+// One note a minute per exit is plenty for a manager that tests every hour.
+const GOOD_NOTE_EVERY_MS = 60_000;
+const goodNoted = new Map<string, number>();
+
+/**
+ * YouTube just answered through this exit for a visitor. The manager counts
+ * that as a passed test and skips its own: its tests were most of the YouTube
+ * traffic from these addresses (about 950 a day against 73 from visitors on
+ * 2026-12-12), and the same short download every half hour from one address
+ * is exactly what a bot check looks for. Never throws.
+ */
+export function markExitGood(proxy: string, now = Date.now()): void {
+  if (now - (goodNoted.get(proxy) ?? 0) < GOOD_NOTE_EVERY_MS) return;
+  const member = readPool(now).find((m) => m.proxy === proxy);
+  if (!member || !/^[\w.-]+$/.test(member.name)) return;
+  goodNoted.set(proxy, now);
+  try {
+    fs.mkdirSync(goodDir(), { recursive: true });
+    fs.writeFileSync(path.join(goodDir(), member.name), `${new Date(now).toISOString()}\n`);
+  } catch {
+    // The manager tests it itself instead.
+  }
+}
+
 /** For tests: forget everything this process has learned. */
 export function resetPoolMemory(): void {
   cache = null;
   localBad.clear();
   siteBad.clear();
+  goodNoted.clear();
   turn = 0;
 }
