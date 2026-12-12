@@ -28,14 +28,11 @@ STATE="${WARP_ROTATE_STATE:-/var/lib/pasteandsave/warp-last-rotation}"
 # WARP at that moment, and asking Cloudflare for registrations in a tight loop
 # is the quickest way to be refused those too.
 MIN_GAP="${WARP_ROTATE_MIN_GAP:-600}"
-# YouTube refuses whole blocks of WARP addresses, not single ones. Sampled
-# right after a flag: 4 of 6 fresh registrations passed, and the 2 that failed
-# sat in the two blocks already refused (2a09:bac1:27c0 and 2a09:bac5:33e3).
-# So refused blocks are remembered and skipped, and a swap is cheap enough,
-# a few seconds each, to allow several before giving up.
+# A swap is cheap, a few seconds, so several are allowed before giving up.
+# Every new address is tested. Addresses used to be skipped when they sat in a
+# block YouTube had refused; on 2026-12-12 every block was on that list while
+# addresses inside them still worked.
 MAX_TRIES="${WARP_ROTATE_TRIES:-8}"
-FLAGGED="${WARP_FLAGGED_BLOCKS:-/var/lib/pasteandsave/warp-refused-blocks}"
-FLAGGED_TTL="${WARP_FLAGGED_TTL:-21600}"
 # The same public video the yt-dlp self-test uses. It was one of the ones
 # refused while the address was flagged, so it is a fair test.
 TEST_URL="${WARP_TEST_URL:-https://www.youtube.com/watch?v=jNQXAC9IVRw}"
@@ -258,31 +255,6 @@ exit_address() {
   echo unknown
 }
 
-# The block an address belongs to: the first three groups of an IPv6 address,
-# or the whole of an IPv4 one.
-block_of() {
-  case "$1" in
-    *:*) printf '%s\n' "$1" | cut -d: -f1-3 ;;
-    *) printf '%s\n' "$1" ;;
-  esac
-}
-
-block_refused() {
-  local b="$1" t
-  t="$(awk -v b="$b" '$1 == b { print $2 }' "$FLAGGED" 2>/dev/null | tail -n1)"
-  [ -n "$t" ] && [ $(( $(date +%s) - t )) -lt "$FLAGGED_TTL" ]
-}
-
-remember_refused() {
-  local b="$1" now
-  now="$(date +%s)"
-  mkdir -p "$(dirname "$FLAGGED")"
-  {
-    awk -v b="$b" -v now="$now" -v ttl="$FLAGGED_TTL" '$1 != b && now - $2 < ttl' "$FLAGGED" 2>/dev/null
-    printf '%s %s\n' "$b" "$now"
-  } >"$FLAGGED.tmp" && mv -f "$FLAGGED.tmp" "$FLAGGED"
-}
-
 old="$(exit_address)"
 if [ "$now_mode" = 1 ]; then
   # The site has just been refused twice over, by two different player
@@ -298,9 +270,6 @@ if [ "$now_mode" = 1 ]; then
     say "WARP was swapped moments ago and its address is refused already ($old), not swapping again yet"
     exit 1
   fi
-  # Unknown means WARP is not answering at all, which says nothing about any
-  # block; the swap below brings it back either way.
-  [ "$old" != unknown ] && remember_refused "$(block_of "$old")"
 elif [ "$force" = 0 ]; then
   # The note can outlive the problem: one unlucky lookup, or a block that
   # lifted on its own. A swap is not free, so check first.
@@ -309,7 +278,6 @@ elif [ "$force" = 0 ]; then
     rm -f "$FLAG"
     exit 0
   fi
-  [ "$why" = refused ] && remember_refused "$(block_of "$old")"
 fi
 
 # Downloads already under way hold links signed for the current address, and
@@ -337,19 +305,12 @@ for try in $(seq 1 "$MAX_TRIES"); do
     continue
   fi
   new="$(exit_address)"
-  block="$(block_of "$new")"
-  if [ "$new" != unknown ] && block_refused "$block"; then
-    say "swap $try: $new is in $block, which YouTube refused recently, skipping"
-    sleep 3
-    continue
-  fi
   if youtube_answers; then
     date +%s >"$STATE"
     rm -f "$FLAG"
     say "swapped WARP registration ($old -> $new), YouTube answers again$([ "$now_mode" = 1 ] && echo ', for a visitor')"
     exit 0
   fi
-  [ "$why" = refused ] && remember_refused "$block"
   say "swap $try: $new failed ($why)"
   sleep 3
 done

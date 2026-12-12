@@ -46,6 +46,15 @@ test("an exit already tried for this request is skipped", () => {
   assert.equal(pool.pickExit([A, C]), undefined);
 });
 
+test("a slow download is only moved when there is another exit to move to", () => {
+  // On 12 December one exit of nine worked. A slow download was stopped and
+  // that exit marked bad, which left nothing, so the download failed.
+  assert.equal(pool.anotherExit([A]), true);
+  assert.equal(pool.anotherExit([C, A]), false);
+  writePool([{ name: "host", proxy: A, healthy: true }]);
+  assert.equal(pool.anotherExit([A]), false);
+});
+
 test("an exit refused here is left out at once and reported to the manager", () => {
   pool.markExitBad(C);
   assert.deepEqual(pool.healthyExits(), [A]);

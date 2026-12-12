@@ -29,7 +29,7 @@ import { BusyError, VisitorBusyError, jobLimiter, jobsPerVisitor } from "./concu
 import { pickProbeUrl, cdnAcceptsDirect } from "./cdn-probe";
 import { recordProxyUsage } from "./proxy-budget";
 import { infoExit, takeInfo } from "./info-cache";
-import { markExitBad, markExitBadFor, pickExit, poolActive } from "./proxy-pool";
+import { anotherExit, markExitBad, markExitBadFor, pickExit, poolActive } from "./proxy-pool";
 import { hostNeedsProxy, shouldTryDirect } from "./proxy-routing";
 import {
   WEBP_LADDER,
@@ -816,7 +816,7 @@ export function startJob(opts: StartJobOptions): string {
         const eta = /ETA\s+(?:(\d+):)?(\d+):(\d+)/.exec(line);
         if (eta && Date.now() - downloadStartedAt > SLOW_CHECK_AFTER_MS) {
           const seconds = Number(eta[1] ?? 0) * 3600 + Number(eta[2]) * 60 + Number(eta[3]);
-          if (seconds > SLOW_ETA_SECONDS) {
+          if (seconds > SLOW_ETA_SECONDS && anotherExit(triedExits)) {
             slowExit = true;
             console.warn(`[job ${id}] pool exit is crawling (ETA ${seconds}s), moving to another`);
             stopTree(current);

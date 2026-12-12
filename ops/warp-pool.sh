@@ -39,15 +39,18 @@ POOL_FILE="${WARP_POOL_FILE:-$APP_DIR/data/warp-pool.json}"
 # deploy was blocked until the next commit. Runtime scratch does not belong
 # under the directory being built.
 SUSPECT_DIR="${WARP_POOL_SUSPECT_DIR:-/var/lib/pasteandsave/warp-pool-suspect}"
-# Shared with warp-rotate.sh: address blocks YouTube refused recently.
-FLAGGED="${WARP_FLAGGED_BLOCKS:-/var/lib/pasteandsave/warp-refused-blocks}"
-FLAGGED_TTL="${WARP_FLAGGED_TTL:-21600}"
 # A healthy exit is retested this often. Each test is a real YouTube request,
 # and testing much more often than visitors use an exit would itself draw
 # YouTube's attention. Exits the site reports are tested at once.
 CHECK_EVERY="${WARP_POOL_CHECK_EVERY:-1800}"
 # New registrations tried for one refused exit before it waits for next time.
 MAX_SWAPS="${WARP_POOL_MAX_SWAPS:-6}"
+# How long an exit that is down rests before trying again. Every try is a new
+# registration and a real YouTube request, so the pool works hard only while
+# it is short of working exits: with none it tries on every run.
+WANT_HEALTHY="${WARP_POOL_WANT_HEALTHY:-3}"
+REST_SHORT="${WARP_POOL_REST_SHORT:-600}"
+REST_LONG="${WARP_POOL_REST_LONG:-1800}"
 TEST_URL="${WARP_TEST_URL:-https://www.youtube.com/watch?v=jNQXAC9IVRw}"
 LOCK="/tmp/pasteandsave-warp-pool.lock"
 
@@ -115,31 +118,26 @@ block_of() {
   esac
 }
 
-block_refused() {
-  local t
-  t="$(awk -v b="$1" '$1 == b { print $2 }' "$FLAGGED" 2>/dev/null | tail -n1)"
-  [ -n "$t" ] && [ $(( $(date +%s) - t )) -lt "$FLAGGED_TTL" ]
-}
-
-remember_refused() {
-  local now
-  now="$(date +%s)"
-  [ "$1" = unknown ] && return 0
-  mkdir -p "$(dirname "$FLAGGED")"
-  {
-    awk -v b="$1" -v now="$now" -v ttl="$FLAGGED_TTL" '$1 != b && now - $2 < ttl' "$FLAGGED" 2>/dev/null
-    printf '%s %s\n' "$1" "$now"
-  } >"$FLAGGED.tmp" && mv -f "$FLAGGED.tmp" "$FLAGGED"
-}
-
 # State per exit: "<healthy|down> <checked epoch> <exit address>".
 read_state() { cat "$STATE_DIR/$1" 2>/dev/null || echo "down 0 unknown"; }
 write_state() { printf '%s %s %s\n' "$2" "$(date +%s)" "$3" >"$STATE_DIR/$1"; }
 
+# Seconds a down exit should wait, given how many others are working.
+rest_for() {
+  local n
+  n="$(cat "$STATE_DIR"/* 2>/dev/null | grep -c '^healthy ')"
+  if [ "$n" -eq 0 ]; then
+    echo 0
+  elif [ "$n" -lt "$WANT_HEALTHY" ]; then
+    echo "$REST_SHORT"
+  else
+    echo "$REST_LONG"
+  fi
+}
+
 # True when another healthy exit is already in this IPv6 /48. Every exit
-# shares one IPv4 address and differs only in IPv6, and sites that judge by
-# block (YouTube flags whole /48s) see two exits in one block as one visitor.
-# On 2026-10-19 two of the five were in the same /48.
+# shares one IPv4 address and differs only in IPv6, so a site that judges by
+# block would see two exits in one block as one visitor.
 block_taken() {
   local self="$1" block="$2" f status checked addr
   if [ -z "$block" ] || [ "$block" = unknown ]; then return 1; fi
@@ -152,9 +150,9 @@ block_taken() {
   return 1
 }
 # New registrations spent looking for an unused block before settling for a
-# shared one. Few, because every registration is a request to Cloudflare, and
-# a shared block still adds capacity.
-SPREAD_TRIES="${WARP_POOL_SPREAD_TRIES:-2}"
+# shared one. None by default: on 2026-12-12 only about 1 new address in 15
+# was accepted by YouTube, so a working one is never given up for its block.
+SPREAD_TRIES="${WARP_POOL_SPREAD_TRIES:-0}"
 
 # --- the image and the containers ------------------------------------------
 
@@ -207,8 +205,12 @@ check() {
   state="$(read_state "$name")"
   read -r status checked addr <<<"$state"
   since=$(( $(date +%s) - checked ))
-  if [ ! -f "$SUSPECT_DIR/$name" ] && [ "$status" = healthy ] && [ "$since" -lt "$CHECK_EVERY" ]; then
-    return 0
+  if [ ! -f "$SUSPECT_DIR/$name" ]; then
+    if [ "$status" = healthy ]; then
+      [ "$since" -lt "$CHECK_EVERY" ] && return 0
+    else
+      [ "$since" -lt "$(rest_for)" ] && return 0
+    fi
   fi
   find "$SUSPECT_DIR" -maxdepth 1 -name "$name" -delete 2>/dev/null
 
@@ -235,7 +237,6 @@ check() {
 
   case "$result" in
     1)
-      remember_refused "$(block_of "$addr")"
       say "$name ($addr) refused by YouTube"
       ;;
     3) say "$name ($addr) answers but is too slow" ;;
@@ -264,11 +265,9 @@ check() {
       new_registration "$name"
     fi
     addr="$(exit_address "$proxy")"
-    if [ "$addr" != unknown ] && block_refused "$(block_of "$addr")"; then
-      say "$name new address $addr is in a refused block, trying again"
-      result=1
-      continue
-    fi
+    # Every new address is tested. Skipping those in a block YouTube had
+    # refused emptied the pool on 2026-12-12: all twelve blocks were on the
+    # list, while addresses inside them still worked.
     if [ "$kind" != host ] && [ "$spread" -le "$SPREAD_TRIES" ] && [ "$spread" -gt 0 ] &&
       [ "$try" -lt "$MAX_SWAPS" ] && block_taken "$name" "$(block_of "$addr")"; then
       if [ "$spread" -lt "$SPREAD_TRIES" ]; then
@@ -290,12 +289,9 @@ check() {
       return 0
     fi
     [ "$result" -eq 3 ] && say "$name new address $addr is too slow, trying again"
-    [ "$result" -eq 1 ] && remember_refused "$(block_of "$addr")"
     sleep 3
   done
-  say "$name still has no working address after $MAX_SWAPS tries, retrying next run"
-  # Tested again on the next run rather than after the routine interval.
-  touch "$SUSPECT_DIR/$name"
+  say "$name still has no working address after $MAX_SWAPS tries, resting"
   return 1
 }
 

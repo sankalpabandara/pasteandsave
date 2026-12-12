@@ -138,6 +138,16 @@ export function pickExit(
 }
 
 /**
+ * Whether there is a healthy exit this request has not tried yet. Asked before
+ * a slow download is stopped: with nowhere to move to, a slow download that
+ * finishes is worth more than a fresh start that cannot happen.
+ */
+export function anotherExit(tried: Iterable<string>, now = Date.now()): boolean {
+  const skip = new Set(tried);
+  return healthyExits(now).some((p) => !skip.has(p));
+}
+
+/**
  * This site turned this exit away. It is tried last for this site for a
  * while, and stays in use for every other site. The manager is not told:
  * it tests exits against YouTube, which this says nothing about.
