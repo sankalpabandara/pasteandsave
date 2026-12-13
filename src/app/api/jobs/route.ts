@@ -13,6 +13,7 @@ import { resolveShareLink } from "@/lib/share-links";
 import { rememberedEmbed } from "@/lib/page-embeds";
 import { tiktokVideoAddress } from "@/lib/tiktok-photos";
 import { parseClip } from "@/lib/sticker-clip";
+import { SUNO_NOTICE, lookUpSuno, sunoRef } from "@/lib/suno";
 
 export const runtime = "nodejs";
 
@@ -54,8 +55,10 @@ export async function POST(request: NextRequest) {
   // A page with a player in it was turned into the player's address at lookup.
   const target = rememberedEmbed(resolved) ?? resolved;
   // A TikTok slideshow's photos are kept under its /photo/ address; its
-  // soundtrack is only readable at the /video/ one.
-  const photoSite = tiktokVideoAddress(target) ? "TikTok" : "Twitter";
+  // soundtrack is only readable at the /video/ one. A Suno song's one photo
+  // is its cover art.
+  const isSuno = sunoRef(target) !== null;
+  const photoSite = isSuno ? "Suno" : tiktokVideoAddress(target) ? "TikTok" : "Twitter";
 
   if (mode !== "video" && mode !== "audio") {
     return Response.json({ error: "Invalid mode." }, { status: 400 });
@@ -96,7 +99,16 @@ export async function POST(request: NextRequest) {
     if (clip) {
       return Response.json({ error: "A photo has no sound to make a sticker clip from." }, { status: 400 });
     }
-    const photo = photosFor(target)?.[photoIndex - 1];
+    let photo = photosFor(target)?.[photoIndex - 1];
+    // A Suno cover is asked for again rather than sent back as expired: the
+    // lookup's memory lasts an hour, and one cheap answer from Suno's clip API
+    // names the same checked picture (see src/lib/suno.ts).
+    if (!photo && isSuno && photoIndex === 1) {
+      const found = await lookUpSuno(target);
+      if (found.ok && found.song.coverUrl) {
+        photo = { url: found.song.coverUrl, width: null, height: null, ext: /\.png$/i.test(found.song.coverUrl) ? "png" : "jpg" };
+      }
+    }
     if (!photo) {
       return Response.json(
         { error: "That photo link has expired. Paste the post again to get a fresh one." },
@@ -107,7 +119,7 @@ export async function POST(request: NextRequest) {
       const id = startFileJob({
         owner: clientIp(request),
         url: photo.url,
-        title: photoIndex > 1 ? `${title} ${photoIndex}` : title,
+        title: isSuno ? `${title} cover` : photoIndex > 1 ? `${title} ${photoIndex}` : title,
         ext: photo.ext,
       });
       void logEvent({ type: "download", mode: "video", site: photoSite, proxied: false });
@@ -118,6 +130,12 @@ export async function POST(request: NextRequest) {
       console.error("start photo job error", err);
       return Response.json({ error: "Couldn't start the download." }, { status: 500 });
     }
+  }
+
+  // Suno locks song audio (see src/lib/suno.ts), and yt-dlp has no Suno
+  // extractor, so there is nothing to run for anything but the cover.
+  if (isSuno) {
+    return Response.json({ error: SUNO_NOTICE, code: "SUNO_AUDIO_LOCKED" }, { status: 400 });
   }
 
   // Only downloads routed through the metered proxy count against the daily

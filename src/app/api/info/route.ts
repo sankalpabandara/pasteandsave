@@ -21,6 +21,31 @@ import {
   type XPhoto,
 } from "@/lib/x-photos";
 import { fetchTikTokPhotos, tiktokPhotoPost } from "@/lib/tiktok-photos";
+import { SUNO_NOTICE, lookUpSuno, sunoFailure, sunoRef, type SunoSong } from "@/lib/suno";
+
+/**
+ * A Suno song: its cover under the form's Photos tab, and its lyrics and
+ * style shown under the title. Suno locks the audio (see src/lib/suno.ts), so
+ * there is no Video or Audio row, and the notice says why.
+ */
+function sunoPayload(song: SunoSong) {
+  const ext = song.coverUrl && /\.png$/i.test(song.coverUrl) ? "png" : "jpg";
+  return {
+    title: song.title,
+    thumbnail: song.coverUrl,
+    duration: song.duration,
+    uploader: song.artist,
+    site: "Suno",
+    video: [],
+    audio: [],
+    images: song.coverUrl
+      ? [{ formatId: "xphoto-1", ext, label: `Cover art (${ext.toUpperCase()})`, filesize: null }]
+      : [],
+    lyrics: song.lyrics,
+    tags: song.tags,
+    notice: SUNO_NOTICE,
+  };
+}
 
 /**
  * The quality list for a TikTok photo post: every slide under the form's
@@ -260,6 +285,24 @@ export async function POST(request: NextRequest) {
 
   const cached = cacheGet(target);
   if (cached) return Response.json(cached);
+
+  // A Suno song. yt-dlp has no Suno extractor, and Suno locks the audio, so
+  // the song's open parts are read from Suno's public clip API instead.
+  if (sunoRef(target)) {
+    const found = await lookUpSuno(target);
+    if (!found.ok) {
+      const { error, status, code } = sunoFailure(found.reason);
+      void logEvent({ type: "lookup", ok: false, host: "suno.com", code });
+      return Response.json({ error, code }, { status });
+    }
+    if (found.song.coverUrl) {
+      rememberPhotos(target, [{ url: found.song.coverUrl, width: null, height: null, ext: /\.png$/i.test(found.song.coverUrl) ? "png" : "jpg" }]);
+    }
+    const payload = sunoPayload(found.song);
+    void logEvent({ type: "lookup", ok: true, site: "Suno" });
+    cacheSet(target, payload);
+    return Response.json(payload);
+  }
 
   try {
     // A TikTok slideshow. yt-dlp has no extractor for /photo/ addresses, so

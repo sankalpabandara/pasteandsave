@@ -166,6 +166,11 @@ export const dict = {
     serverUnreachable: "Couldn't reach the server.",
     photo: "Photo",
     image: "Image",
+    lyrics: "Lyrics",
+    copyLyrics: "Copy lyrics",
+    copied: "Copied",
+    saveLyrics: "Save as text",
+    style: "Style",
   },
   // Shown in place of the server's English message when the page is in
   // another language. English visitors get the server's own, more specific
@@ -195,6 +200,9 @@ export const dict = {
     BUSY: "We're handling a lot of links right now. Try again in a moment.",
     TOO_MANY: "Too many requests. Please slow down.",
     UNKNOWN: "Couldn't read that link. It may be private, region locked, or the site changed something on their end.",
+    SUNO_AUDIO_LOCKED: "Suno locks song audio to its own app, so the MP3 and video can't be saved here. You can save the cover art and the lyrics.",
+    PLAYLIST_NOT_SUPPORTED: "That is a playlist. Paste the link of one song from it instead.",
+    UPSTREAM_ERROR: "That site didn't answer just now. Please try again in a minute.",
   },
   review: {
     title: "How did it go?",

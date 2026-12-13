@@ -27,6 +27,7 @@ const KNOWN: Record<string, { name: string; color: string }> = {
   linkedin: { name: "LinkedIn", color: "from-blue-700 to-blue-600" },
   snapchat: { name: "Snapchat", color: "from-yellow-400 to-yellow-500" },
   ok: { name: "Odnoklassniki", color: "from-orange-500 to-red-500" },
+  suno: { name: "Suno", color: "from-neutral-800 to-neutral-950" },
 };
 
 export function detectPlatform(extractorKey: string | null | undefined) {

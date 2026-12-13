@@ -167,6 +167,11 @@ export const dict: Dict = {
     serverUnreachable: "Não foi possível falar com o servidor.",
     photo: "Foto",
     image: "Imagem",
+    lyrics: "Letra",
+    copyLyrics: "Copiar a letra",
+    copied: "Copiada",
+    saveLyrics: "Salvar como texto",
+    style: "Estilo",
   },
   errors: {
     UNSUPPORTED_SITE: "Esse link não é de um site do qual conseguimos baixar.",
@@ -193,6 +198,9 @@ export const dict: Dict = {
     BUSY: "Estamos processando muitos links agora. Tente de novo daqui a pouco.",
     TOO_MANY: "Muitas solicitações. Vá com um pouco mais de calma.",
     UNKNOWN: "Não foi possível ler esse link. Ele pode ser privado, bloqueado na sua região, ou o site mudou alguma coisa.",
+    SUNO_AUDIO_LOCKED: "O Suno bloqueia o áudio das músicas no próprio app, então o MP3 e o vídeo não podem ser salvos aqui. Você pode salvar a capa e a letra.",
+    PLAYLIST_NOT_SUPPORTED: "Isso é uma playlist. Cole o link de uma música dela.",
+    UPSTREAM_ERROR: "Esse site não respondeu agora. Tente de novo em um minuto.",
   },
   review: {
     title: "Como foi?",
@@ -220,6 +228,7 @@ export const toolNames: Record<string, ToolName> = {
   "vimeo-video-downloader": { navLabel: "Vimeo", h1: "Baixar vídeos do Vimeo" },
   "dailymotion-video-downloader": { navLabel: "Dailymotion", h1: "Baixar vídeos do Dailymotion" },
   "soundcloud-mp3-downloader": { navLabel: "SoundCloud", h1: "Baixar MP3 do SoundCloud" },
+  "sunodownloader": { navLabel: "Suno", h1: "Baixar do Suno AI" },
 };
 
 export const tools: Record<string, ToolCopy> = {

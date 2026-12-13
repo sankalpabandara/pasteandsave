@@ -129,6 +129,55 @@ function DownloadRow({
   );
 }
 
+// A song's lyrics under the result, folded away until opened, with a copy
+// button and a save button. Both work in the browser; nothing is sent anywhere.
+function LyricsBlock({ lyrics, title, t }: { lyrics: string; title: string; t: DownloaderText }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(lyrics);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard refused (an old browser or a denied permission): the text
+      // is on screen and can still be selected by hand.
+    }
+  };
+  const save = () => {
+    const name = (title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) || "lyrics") + " lyrics.txt";
+    const href = URL.createObjectURL(new Blob([lyrics + "\n"], { type: "text/plain;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = href;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(href), 5000);
+  };
+  const button =
+    "rounded-lg bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-700 hover:bg-violet-100 dark:bg-violet-900/40 dark:text-violet-300 dark:hover:bg-violet-900/60";
+  return (
+    <details className="group border-t border-black/5 dark:border-white/10">
+      <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-neutral-800 dark:text-neutral-200">
+        {t.lyrics}
+      </summary>
+      <div className="px-4 pb-4">
+        <div className="max-h-80 overflow-y-auto whitespace-pre-wrap rounded-lg bg-neutral-50 p-3 text-sm leading-relaxed text-neutral-700 dark:bg-white/5 dark:text-neutral-300">
+          {lyrics}
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" onClick={copy} className={button}>
+            {copied ? t.copied : t.copyLyrics}
+          </button>
+          <button type="button" onClick={save} className={button}>
+            {t.saveLyrics}
+          </button>
+        </div>
+      </div>
+    </details>
+  );
+}
+
 export default function DownloaderForm({
   placeholder,
   locale = "en",
@@ -594,6 +643,16 @@ export default function DownloaderForm({
               </p>
             </div>
           </div>
+          {result.notice && (
+            <p className="border-t border-black/5 px-4 py-3 text-sm text-neutral-600 dark:border-white/10 dark:text-neutral-300">
+              {locale === "en" || result.site !== "Suno" ? result.notice : t.errors.SUNO_AUDIO_LOCKED}
+            </p>
+          )}
+          {result.tags && (
+            <p className="px-4 pb-3 text-xs text-neutral-500 dark:text-neutral-400">
+              <span className="font-semibold text-neutral-700 dark:text-neutral-300">{t.style}:</span> {result.tags}
+            </p>
+          )}
 
 
           {(result.video.length > 0 || result.audio.length > 0 || result.images.length > 0) && (
@@ -693,6 +752,7 @@ export default function DownloaderForm({
                 </p>
               )}
           </div>
+          {result.lyrics && <LyricsBlock lyrics={result.lyrics} title={result.title} t={t} />}
         </div>
       )}
 

@@ -1423,6 +1423,109 @@ export const TOOL_PAGES: ToolPage[] = [
       },
     ],
   },
+  {
+    // Suno locks song audio (see src/lib/suno.ts), so this page saves what
+    // Suno leaves open and explains the download limits people run into.
+    // Every fact about the limits comes from Suno's help pages, read
+    // 2026-12-13 (help.suno.com articles 13876865, 13926209, 13614785).
+    // Recheck them before changing a number.
+    slug: "sunodownloader",
+    navLabel: "Suno",
+    title: "Suno AI Downloader: Cover Art, Lyrics and Download Limits",
+    description:
+      "Paste a Suno song link to save its cover art and lyrics for free. See how Suno download limits work and what still costs a download on each plan.",
+    keywords: [
+      "suno downloader",
+      "suno ai downloader",
+      "suno download",
+      "download suno songs",
+      "suno song downloader",
+      "suno music downloader",
+      "suno to mp3",
+      "suno download limit",
+      "suno downloads per month",
+      "suno downloads are not available for this song",
+      "how to download suno songs",
+      "suno cover art downloader",
+      "suno lyrics",
+    ],
+    h1: "Suno AI Downloader",
+    tagline:
+      "Paste a Suno song link to save the cover art and the full lyrics. Below, Suno's download limits in plain words, so you know what still costs a download.",
+    answer:
+      "Paste a Suno song link and you get the cover art in full size, the full lyrics and the song details, free and without an account. The audio stays locked: Suno keeps MP3, WAV and video files inside your Suno account, and since 3 September 2026 every plan has a download limit. Below we explain how that limit counts.",
+    placeholder: "Paste a Suno song link here",
+    badge: { label: "Suno", color: "from-neutral-800 to-neutral-950" },
+    features: [
+      {
+        title: "Cover art in full size",
+        body: "Save the song's cover as a 1024 by 1024 picture, the same one Suno shows on the song page.",
+      },
+      {
+        title: "The full lyrics",
+        body: "Read the words with their verse and chorus tags, copy them in one tap, or save them as a text file.",
+      },
+      {
+        title: "Song details",
+        body: "See the title, who made it, how long it runs and the style it was made in.",
+      },
+      {
+        title: "Download limits explained",
+        body: "What counts as one download on Suno, what doesn't, and when your allowance comes back.",
+      },
+    ],
+    stepsHeading: "How to use the Suno downloader",
+    steps: [
+      {
+        title: "Copy the song link",
+        body: "In Suno, open the song, tap Share and then Copy Link. Short links that start with suno.com/s work too.",
+      },
+      {
+        title: "Paste it here",
+        body: "Put the link in the box at the top of this page and press Download. The cover and the lyrics show up in a few seconds.",
+      },
+      {
+        title: "Save what you need",
+        body: "Save the cover art, copy the lyrics or save them as a text file. For the audio, use Download in your Suno account.",
+      },
+    ],
+    deviceNote:
+      "Works on iPhone, Android, Windows and Mac in any browser. You never sign in here, and we never ask for your Suno login.",
+    faqs: [
+      {
+        q: "Can I download the audio of a Suno song here?",
+        a: "No. Suno locks the audio files, and getting around that lock would mean breaking Suno's protection, which we won't do. Here you can save the cover art, the lyrics and the song details. The MP3, WAV or video comes from Download in your Suno account.",
+      },
+      {
+        q: "What are Suno's download limits?",
+        a: "Since 3 September 2026, Pro gives 20 song downloads a month and Premier gives 60, both reset on your billing date. Free accounts made before that date have up to 7 trial downloads in total, for personal use only. Newer free accounts only get trial downloads now and then. Unused downloads don't carry over.",
+      },
+      {
+        q: "Does downloading the same song again use another download?",
+        a: "No. Suno counts each song once. Getting it again, getting it in another format, or getting its stems doesn't use another download. A download that fails or stops halfway doesn't count either.",
+      },
+      {
+        q: "Why does Suno say downloads are not available for this song?",
+        a: "Suno's help pages don't explain that exact message. Check how many downloads you have left in your Suno account. When they are used up, Suno lets you buy more, and on Pro or Premier your allowance comes back on your billing date.",
+      },
+      {
+        q: "Do the limits apply to songs I made before September 2026?",
+        a: "Yes. Suno says the limits cover all music on Suno from 3 September 2026, including older songs. Every song stays playable and shareable by link, even on the free plan.",
+      },
+      {
+        q: "Is listening to Suno songs limited too?",
+        a: "No. Suno says streaming and sharing stay unlimited on every plan. Only downloading files counts against the limit.",
+      },
+      {
+        q: "Can I use downloaded Suno songs commercially?",
+        a: "Suno says songs downloaded on Pro or Premier come with commercial rights. Trial downloads on the free plan are for personal use only.",
+      },
+      {
+        q: "Do I need a Suno account to use this page?",
+        a: "No. Paste a public Suno song link, or a private one that its owner shared with you. You don't sign in here.",
+      },
+    ],
+  },
 ];
 
 export function getToolPage(slug: string): ToolPage | undefined {

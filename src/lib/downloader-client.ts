@@ -36,6 +36,12 @@ export type InfoResult = {
   video: VideoTier[];
   audio: AudioOption[];
   images: ImageFormat[];
+  /** A song's words, for sites that publish them (Suno). */
+  lyrics?: string | null;
+  /** The style a song was made in (Suno). */
+  tags?: string | null;
+  /** A line shown over the result, such as why a site has no audio row. */
+  notice?: string | null;
 };
 
 /**

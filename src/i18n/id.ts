@@ -166,6 +166,11 @@ export const dict: Dict = {
     serverUnreachable: "Tidak bisa terhubung ke server.",
     photo: "Foto",
     image: "Gambar",
+    lyrics: "Lirik",
+    copyLyrics: "Salin lirik",
+    copied: "Tersalin",
+    saveLyrics: "Simpan sebagai teks",
+    style: "Gaya",
   },
   errors: {
     UNSUPPORTED_SITE: "Link itu bukan dari situs yang bisa kami download.",
@@ -192,6 +197,9 @@ export const dict: Dict = {
     BUSY: "Kami sedang memproses banyak link. Coba lagi sebentar lagi.",
     TOO_MANY: "Terlalu banyak permintaan. Pelan pelan saja.",
     UNKNOWN: "Link itu tidak bisa dibaca. Mungkin privat, diblokir di wilayahmu, atau situsnya mengubah sesuatu.",
+    SUNO_AUDIO_LOCKED: "Suno mengunci audio lagunya di aplikasinya sendiri, jadi MP3 dan videonya tidak bisa disimpan di sini. Kamu bisa menyimpan cover dan liriknya.",
+    PLAYLIST_NOT_SUPPORTED: "Itu playlist. Tempel link satu lagu dari playlist itu.",
+    UPSTREAM_ERROR: "Situs itu tidak menjawab barusan. Coba lagi sebentar lagi.",
   },
   review: {
     title: "Bagaimana hasilnya?",
@@ -219,6 +227,7 @@ export const toolNames: Record<string, ToolName> = {
   "vimeo-video-downloader": { navLabel: "Vimeo", h1: "Download Video Vimeo" },
   "dailymotion-video-downloader": { navLabel: "Dailymotion", h1: "Download Video Dailymotion" },
   "soundcloud-mp3-downloader": { navLabel: "SoundCloud", h1: "Download MP3 SoundCloud" },
+  "sunodownloader": { navLabel: "Suno", h1: "Download dari Suno AI" },
 };
 
 export const tools: Record<string, ToolCopy> = {
