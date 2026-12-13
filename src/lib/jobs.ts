@@ -29,6 +29,7 @@ import { BusyError, VisitorBusyError, jobLimiter, jobsPerVisitor } from "./concu
 import { pickProbeUrl, cdnAcceptsDirect } from "./cdn-probe";
 import { recordProxyUsage } from "./proxy-budget";
 import { infoExit, infoFor, takeInfo } from "./info-cache";
+import { DownloadPace } from "./download-pace";
 import { anotherExit, markExitBad, markExitBadFor, markExitGood, pickExit, poolActive } from "./proxy-pool";
 import { hostNeedsProxy, shouldTryDirect } from "./proxy-routing";
 import {
@@ -129,9 +130,9 @@ function stopTree(child: ChildProcess | null, signal: NodeJS.Signals = "SIGKILL"
 // A download through a pool exit that is crawling moves to another exit
 // rather than eating the job's deadline. On 15 October one exit passed every
 // YouTube test and still delivered 0.1 MB/s, and a 1080p download on it ran
-// out of time. After 20 seconds, an expected finish more than six minutes away
-// means the exit is the problem.
-const SLOW_CHECK_AFTER_MS = 20_000;
+// out of time. After 20 seconds, an expected finish at the average pace so far
+// more than six minutes away means the exit is the problem (see
+// download-pace.ts for why not the ETA yt-dlp prints).
 const SLOW_ETA_SECONDS = 6 * 60;
 
 // Removes job folders left behind by a previous run of the process.
@@ -780,9 +781,9 @@ export function startJob(opts: StartJobOptions): string {
     stopTree(current);
   }, JOB_TIMEOUT_MS);
 
-  // When the current run's file transfer began, and whether it was stopped
-  // for crawling. Reset at the start of every run.
-  let downloadStartedAt = 0;
+  // The current run's pace, and whether it was stopped for crawling. Reset at
+  // the start of every run.
+  let pace = new DownloadPace();
   let slowExit = false;
   // Whether the current run uses links saved by an earlier extraction.
   let savedLinks = false;
@@ -815,16 +816,11 @@ export function startJob(opts: StartJobOptions): string {
       job.status = "downloading";
       job.percent = Math.min(99, parseFloat(dl[1]));
       if (currentExit && !slowExit) {
-        if (!downloadStartedAt) downloadStartedAt = Date.now();
-        // "ETA 49:59" or "ETA 1:02:03"
-        const eta = /ETA\s+(?:(\d+):)?(\d+):(\d+)/.exec(line);
-        if (eta && Date.now() - downloadStartedAt > SLOW_CHECK_AFTER_MS) {
-          const seconds = Number(eta[1] ?? 0) * 3600 + Number(eta[2]) * 60 + Number(eta[3]);
-          if (seconds > SLOW_ETA_SECONDS && anotherExit(triedExits)) {
-            slowExit = true;
-            console.warn(`[job ${id}] pool exit is crawling (ETA ${seconds}s), moving to another`);
-            stopTree(current);
-          }
+        const seconds = pace.update(parseFloat(dl[1]), Date.now());
+        if (seconds !== null && seconds > SLOW_ETA_SECONDS && anotherExit(triedExits)) {
+          slowExit = true;
+          console.warn(`[job ${id}] pool exit is crawling (${seconds}s left at its average pace), moving to another`);
+          stopTree(current);
         }
       }
       return;
@@ -836,7 +832,7 @@ export function startJob(opts: StartJobOptions): string {
   };
 
   const run = (proxyFlags: string[], infoJson: string | null = null) => {
-    downloadStartedAt = 0;
+    pace = new DownloadPace();
     slowExit = false;
     savedLinks = infoJson !== null;
     const child = spawn(YTDLP_PATH, buildArgs(proxyFlags, infoJson), {
