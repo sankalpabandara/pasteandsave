@@ -192,6 +192,7 @@ export const dict: Dict = {
     AGE_RESTRICTED: "Este vídeo tem restrição de idade e pede login, então não temos acesso a ele.",
     PRIVATE: "É privado, então não pode ser baixado.",
     GEO_BLOCKED: "Este vídeo está bloqueado na região do nosso servidor, então não temos acesso a ele.",
+    LIVE_NOW: "Esta transmissão ao vivo ainda está no ar. Quando ela terminar e o YouTube guardar a gravação, cole o link de novo.",
     UPSTREAM_BLOCKED: "Este site está recusando o nosso servidor agora. Espere um minuto e tente de novo.",
     EXTRACTOR_TIMEOUT: "Demorou demais e o tempo acabou. Tente de novo.",
     NOT_MEDIA: "Este link é um documento, não um vídeo, áudio ou foto, então não há nada para salvar.",

@@ -194,6 +194,7 @@ export const dict = {
     AGE_RESTRICTED: "This video is age restricted and needs a sign in, so it can't be fetched.",
     PRIVATE: "This one is private, so it can't be downloaded.",
     GEO_BLOCKED: "This video is blocked in our server's region, so we can't reach it.",
+    LIVE_NOW: "This live stream is still on air. Once it ends and YouTube keeps the recording, paste the link again.",
     UPSTREAM_BLOCKED: "This site is turning our server away right now. Give it a minute and try again.",
     EXTRACTOR_TIMEOUT: "That took too long and timed out. Please try again.",
     NOT_MEDIA: "This link is a document, not a video, audio or photo, so there's nothing here to save.",

@@ -100,6 +100,7 @@ function liftUserFacingError() {
          class ProxyUnreachableError extends Error {}
          class SiteUnavailableHereError extends Error {}
          class PlatformBlockedError extends Error {}
+         class LiveNowError extends Error {}
          function userFacingError(err) ${src.slice(open, j + 1)}
          return { userFacingError, PlatformBlockedError };`,
       )(isBlockedByPlatform);
@@ -317,4 +318,69 @@ test("a removed video is neither", () => {
   const msg = "ERROR: [youtube] abc: Video unavailable. This video has been removed by the uploader";
   assert.equal(isAddressRefused(msg), false);
   assert.equal(isBlockedByPlatform(msg), false);
+});
+
+// Copied from the server log for the week to 2026-12-21, ids cut. Each was
+// answered "Couldn't read that link", which invites a retry that never works.
+const WEEK = {
+  ytGeo: "ERROR: [youtube] abcdefghijk: The uploader has not made this video available in your country\nYou might want to use a VPN or a proxy server (with --proxy) to workaround.",
+  ytGone: "ERROR: [youtube] abcdefghijk: This video is unavailable",
+  igStory: "ERROR: [instagram:story] 3123: This content is unavailable. Use --cookies-from-browser or --cookies for the authentication. See  <url>  for how to manually pass cookies",
+  fbLoggedOut: "ERROR: [facebook] 1234: No video found. Check if this post is accessible in your browser without being logged-in. If it is not, then use --cookies-from-browser or --cookies for the authentication.",
+  ttPermission: "ERROR: [TikTok] 7300: You do not have permission to view this post. Log into an account that has access. Use --cookies-from-browser or --cookies for the authentication.",
+  ttGone: "ERROR: [TikTok] 7300: Video not available, status code 10231; please report this issue on  <url>",
+  pin404: "ERROR: [Pinterest] 1234: Unable to download JSON metadata: HTTP Error 404: Not Found (caused by <HTTPError 404: Not Found>)",
+};
+
+test("this week's unread failures get their own answers", () => {
+  const code = (m) => userFacingError(new Error(m)).code;
+  assert.equal(code(WEEK.ytGeo), "GEO_BLOCKED");
+  assert.equal(code(WEEK.ytGone), "MEDIA_REMOVED");
+  assert.equal(code(WEEK.igStory), "LOGIN_REQUIRED");
+  assert.equal(code(WEEK.fbLoggedOut), "LOGIN_REQUIRED");
+  assert.equal(code(WEEK.ttPermission), "LOGIN_REQUIRED");
+  assert.equal(code(WEEK.ttGone), "MEDIA_REMOVED");
+  assert.equal(code(WEEK.pin404), "MEDIA_REMOVED");
+});
+
+test("the cookies hint does not take over answers that already had one", () => {
+  const code = (m) => userFacingError(new Error(m)).code;
+  // Private and age gated videos carry the same hint.
+  assert.equal(code("ERROR: [youtube] abc: Private video. Sign in if you've been granted access to this video. Use --cookies-from-browser or --cookies for the authentication."), "PRIVATE");
+  assert.equal(code("ERROR: [youtube] abc: Sign in to confirm your age. This video may be inappropriate for some users. Use --cookies-from-browser or --cookies for the authentication."), "AGE_RESTRICTED");
+  // So does the bot wall, which is a block of our server and nothing else.
+  assert.equal(code("ERROR: [youtube] abc: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication."), "UPSTREAM_BLOCKED");
+  // Facebook's own answers stay first.
+  assert.equal(code("ERROR: [facebook] 1794878554585921: Unable to download webpage: HTTP Error 404: Not Found"), "MEDIA_REMOVED");
+  assert.equal(code("ERROR: [facebook] 1: Cannot parse data"), "LOGIN_ONLY");
+});
+
+test("a stream still on air is told so, plainly and without dashes", () => {
+  const live = userFacingError(new Error("live now: stream still on air"));
+  assert.equal(live.code, "LIVE_NOW");
+  assert.equal(live.status, 422);
+  assert.doesNotMatch(live.error, /[-‐-―]/);
+  for (const lang of ["en", "es", "pt", "id"]) {
+    const dict = fs.readFileSync(path.join(process.cwd(), "src", "i18n", `${lang}.ts`), "utf8");
+    assert.match(dict, /LIVE_NOW: "/, lang);
+  }
+});
+
+const emptyWithoutHls = lift("emptyWithoutHls");
+const worthProxyRetry = lift("worthProxyRetry");
+
+test("a YouTube lookup that found nothing without HLS asks again with it", () => {
+  // Measured 2026-12-21 on a stream that was on air, and the shape the week's
+  // 23 failed lookups had.
+  assert.equal(emptyWithoutHls("ERROR: [youtube] 4t4AQ15yj1M: No video formats found!; please report this issue"), true);
+  assert.equal(emptyWithoutHls("ERROR: [youtube] abc: Requested format is not available. Use --list-formats for a list of available formats"), true);
+  assert.equal(emptyWithoutHls(BOT_CURLY), false);
+  assert.equal(emptyWithoutHls(WEEK.ytGeo), false);
+});
+
+test("a video blocked in this country is not toured through every exit", () => {
+  // The exits are all in the same country, so none of them will get it.
+  assert.equal(worthProxyRetry(WEEK.ytGeo), false);
+  assert.equal(worthProxyRetry(WEEK.ytGone), false);
+  assert.equal(worthProxyRetry(BOT_CURLY), true);
 });

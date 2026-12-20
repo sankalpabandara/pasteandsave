@@ -346,7 +346,7 @@ export function looksLikeIpBlock(stderr: string): boolean {
  */
 export function worthProxyRetry(stderr: string): boolean {
   const s = stderr || "";
-  return !/video unavailable|been removed|has been deleted|no longer available|not available anymore|account.*(terminated|closed|suspended)|removed by the (?:uploader|user)|no suitable extractor|unsupported url|is private|private video|this content isn'?t available|\[wikimedia\.org\][^\n]*unable to extract video info/i.test(
+  return !/video unavailable|video is unavailable|not made this video available in your country|been removed|has been deleted|no longer available|not available anymore|account.*(terminated|closed|suspended)|removed by the (?:uploader|user)|no suitable extractor|unsupported url|is private|private video|this content isn'?t available|\[wikimedia\.org\][^\n]*unable to extract video info/i.test(
     s,
   );
 }
@@ -396,12 +396,43 @@ function youtubeClientArgs(clients: string, skipHls: boolean): string[] {
   return ["--extractor-args", `youtube:${parts.join(";")}`];
 }
 
+// YouTube videos whose only formats are HLS: a stream that ended and is still
+// being processed, which YouTube serves as HLS until the normal files are
+// ready. skip=hls leaves those with nothing, and yt-dlp then says "Requested
+// format is not available" or "No video formats found". Measured on the server
+// 2026-12-21, a live stream had no formats with HLS skipped and 6 with it kept;
+// 23 YouTube lookups in the week before were told there was no video at the
+// link. Kept for an hour, far longer than a lookup's links last.
+const HLS_ONLY_TTL_MS = 60 * 60 * 1000;
+// One map for the whole process, even when the route files that use it are
+// built as separate bundles.
+const hlsHolder = globalThis as unknown as { __hlsOnlyVideos?: Map<string, number> };
+const hlsOnlyVideos: Map<string, number> = (hlsHolder.__hlsOnlyVideos ??= new Map());
+
+export function markHlsOnly(url: string): void {
+  const now = Date.now();
+  for (const [u, at] of hlsOnlyVideos) if (now - at > HLS_ONLY_TTL_MS) hlsOnlyVideos.delete(u);
+  hlsOnlyVideos.set(url, now);
+}
+
+export function isHlsOnly(url: string): boolean {
+  const at = hlsOnlyVideos.get(url);
+  return at !== undefined && Date.now() - at <= HLS_ONLY_TTL_MS;
+}
+
+/** A YouTube lookup that found nothing because HLS was skipped. */
+export function emptyWithoutHls(stderr: string): boolean {
+  return /requested format is not available|no video formats found/i.test(stderr);
+}
+
 // Builds the YouTube-specific extractor args to bolt onto any call. Empty for
 // non-YouTube URLs, which keep working exactly as before.
 export function siteArgs(url: string, fallback = false): string[] {
   if (!isYouTube(url)) return [];
   // The fallback keeps HLS, so a live stream still has something to offer.
-  return fallback
+  // So does any video a lookup already found has nothing but HLS, or a
+  // download that reads the page again meets the same empty list.
+  return fallback || isHlsOnly(url)
     ? youtubeClientArgs(ytFallbackClients(), false)
     : youtubeClientArgs(ytClients(), true);
 }
@@ -574,6 +605,8 @@ export type YtDlpInfo = {
   extractor?: string;
   extractor_key?: string;
   formats?: YtDlpFormat[];
+  /** True while a stream is on air. */
+  is_live?: boolean | null;
 };
 
 // format_id as reported by yt-dlp is restricted to this charset. Reject
@@ -804,6 +837,13 @@ export function userFacingError(err: unknown): {
       code: "MEDIA_REMOVED",
     };
   }
+  if (err instanceof LiveNowError || /^live now: /i.test(msg)) {
+    return {
+      error: "This live stream is still on air. Once it ends and YouTube keeps the recording, paste the link again.",
+      status: 422,
+      code: "LIVE_NOW",
+    };
+  }
   // A document, such as a PDF on Commons (NotMediaError, from the lookup).
   if (/^not media: /i.test(msg)) {
     return {
@@ -915,8 +955,25 @@ export function userFacingError(err: unknown): {
       code: "AGE_RESTRICTED",
     };
   }
+  // Login walls in yt-dlp's own words, after the private and age checks, which
+  // carry the same cookies hint and have answers of their own: Instagram
+  // stories, TikTok posts limited to followers, Facebook posts hidden from
+  // anyone signed out. 7 lookups in the week to 2026-12-21 were told
+  // "Couldn't read that link" for these. The bot wall says it too, and is
+  // answered further up.
   if (
-    /video unavailable|been removed|no longer available|account.*(terminated|closed|suspended)|removed by the (?:uploader|user)|has been deleted|not available anymore|this content isn'?t available/i.test(
+    /log into an account|accessible in your browser without being logged.?in|use --cookies-from-browser or --cookies for the authentication/i.test(
+      msg,
+    )
+  ) {
+    return {
+      error: "This needs a sign in to watch, so it can't be downloaded here.",
+      status: 422,
+      code: "LOGIN_REQUIRED",
+    };
+  }
+  if (
+    /video unavailable|video is unavailable|been removed|no longer available|account.*(terminated|closed|suspended)|removed by the (?:uploader|user)|has been deleted|not available anymore|this content isn'?t available|\[TikTok[^\]]*\][^\n]*video not available, status code/i.test(
       msg,
     )
   ) {
@@ -926,10 +983,19 @@ export function userFacingError(err: unknown): {
       code: "MEDIA_REMOVED",
     };
   }
+  // A page that is not there: a pin, a video or a post that was deleted, or a
+  // link cut short. Facebook's own 404s are answered above.
+  if (/unable to download (?:json metadata|webpage|api page)[^\n]*HTTP Error 404/i.test(msg)) {
+    return {
+      error: "Nothing was found at that link. It may have been removed, or the link was cut short when it was copied.",
+      status: 422,
+      code: "MEDIA_REMOVED",
+    };
+  }
   if (
     // Dailymotion answers in the server's language: "Le propriétaire de cette
     // vidéo ne souhaite pas la diffuser dans votre pays".
-    /not available in your (?:country|region|location)|geo.?restrict|blocked it in your country|not available from your location|dans votre pays/i.test(
+    /not available in your (?:country|region|location)|not made this video available in your country|geo.?restrict|blocked it in your country|not available from your location|dans votre pays/i.test(
       msg,
     )
   ) {
@@ -1027,6 +1093,18 @@ export function failureReason(err: unknown): string {
 export class DrmProtectedError extends Error {
   constructor() {
     super("DRM protected");
+  }
+}
+
+/**
+ * Thrown at lookup for a stream that is still on air. Downloading one has no
+ * end: yt-dlp keeps recording until it is stopped, which here is the job's ten
+ * minute deadline, so the visitor would wait ten minutes for "That took too
+ * long". Once the stream ends YouTube keeps the recording, and that works.
+ */
+export class LiveNowError extends Error {
+  constructor() {
+    super("live now: stream still on air");
   }
 }
 
@@ -1154,6 +1232,37 @@ export async function fetchInfo(url: string): Promise<YtDlpInfo> {
   }
 }
 
+/**
+ * A YouTube lookup asked once more with HLS kept, through the same route, after
+ * the first ask found nothing without it (see markHlsOnly). A stream on air is
+ * reported as such rather than offered: it has no end to download.
+ */
+async function askWithHls(
+  base: string[],
+  url: string,
+  route: string[],
+  timeout: number,
+  exit?: string,
+): Promise<YtDlpInfo> {
+  let stdout: string;
+  try {
+    stdout = await runYtDlp([...base, ...siteArgs(url, true), ...route, "--", url], timeout);
+  } catch (err) {
+    // Refused on the second ask: the exit's fault, so fetchInfo moves on.
+    if (exit && route.length > 0 && err instanceof Error && isAddressRefused(err.message)) {
+      throw new PlatformBlockedError(err.message);
+    }
+    throw err;
+  }
+  const info = parseInfoJson(stdout);
+  if (info.is_live) throw new LiveNowError();
+  markHlsOnly(url);
+  const via = route.length > 0 ? exit : undefined;
+  putInfo(url, stdout, via);
+  if (via) markExitGood(via);
+  return info;
+}
+
 async function fetchInfoOnce(url: string, exit?: string): Promise<YtDlpInfo> {
   // Hold a concurrency slot for the whole lookup so a burst of requests can't
   // spawn unlimited yt-dlp processes.
@@ -1217,6 +1326,17 @@ async function fetchInfoOnce(url: string, exit?: string): Promise<YtDlpInfo> {
         // or an unsupported link says nothing about routing, so it is left to
         // the normal path below rather than blamed on the connection.
         if (directErr instanceof UnsupportedSiteError) throw directErr;
+        if (yt && directErr instanceof Error && emptyWithoutHls(directErr.message) && !isHlsOnly(url)) {
+          try {
+            const info = await askWithHls(base, url, [], Math.min(timeout, 25_000));
+            recordDirectResult(host, true, fp);
+            return info;
+          } catch (hlsErr) {
+            // A stream on air is the answer whichever way it is asked. Anything
+            // else goes the normal way: through the proxy when there is one.
+            if (hlsErr instanceof LiveNowError || !haveProxy) throw hlsErr;
+          }
+        }
         const blocked = directErr instanceof Error && isAddressRefused(directErr.message);
         if (blocked) {
           recordDirectResult(host, false, fp);
@@ -1243,6 +1363,11 @@ async function fetchInfoOnce(url: string, exit?: string): Promise<YtDlpInfo> {
       if (exit && yt) markExitGood(exit);
       return parseInfoJson(stdout);
     } catch (err) {
+      // Nothing without HLS: a stream on air, or one that just ended and is
+      // still being processed. Asked once more with HLS kept (see markHlsOnly).
+      if (yt && err instanceof Error && emptyWithoutHls(err.message) && !isHlsOnly(url)) {
+        return await askWithHls(base, url, proxyArgs(url, exit), timeout, exit);
+      }
       // Through a pool exit, a refusal goes straight back to fetchInfo, which
       // tries another exit: other player clients on a refused address only
       // spend the visitor's time.
