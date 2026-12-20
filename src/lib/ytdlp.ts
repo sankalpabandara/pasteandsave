@@ -346,6 +346,13 @@ export function looksLikeIpBlock(stderr: string): boolean {
  */
 export function worthProxyRetry(stderr: string): boolean {
   const s = stderr || "";
+  // Also final: a file that downloaded and then failed in ffmpeg here fails
+  // the same way whichever address fetched it, and a retry downloads it all
+  // again first. And Eporner's age wall, which every exit meets (see
+  // userFacingError).
+  if (/ERROR: Postprocessing:|unable to obtain file audio codec|\[Eporner\][^\n]*unable to extract hash/i.test(s)) {
+    return false;
+  }
   return !/video unavailable|video is unavailable|not made this video available in your country|been removed|has been deleted|no longer available|not available anymore|account.*(terminated|closed|suspended)|removed by the (?:uploader|user)|no suitable extractor|unsupported url|is private|private video|this content isn'?t available|\[wikimedia\.org\][^\n]*unable to extract video info/i.test(
     s,
   );
@@ -509,6 +516,7 @@ export type FailureCategory =
   | "MEDIA_UNAVAILABLE"
   | "PRIVATE_OR_LOGIN_REQUIRED"
   | "FORMAT_UNAVAILABLE"
+  | "NO_AUDIO"
   | "CONVERSION_FAILED"
   | "NETWORK_FAILED"
   | "INTERNAL_ERROR";
@@ -524,6 +532,7 @@ const CATEGORY_MESSAGE: Record<FailureCategory, string> = {
     "This one is private or needs a sign in, so it can't be downloaded.",
   FORMAT_UNAVAILABLE:
     "That quality isn't available for this video. Try a different one.",
+  NO_AUDIO: "This video has no sound, so there is no audio to save. You can still save the video.",
   CONVERSION_FAILED: "The file couldn't be prepared. Please try another quality.",
   NETWORK_FAILED:
     "The download was interrupted before it finished. Please try again.",
@@ -560,6 +569,12 @@ export function classifyFailure(stderr: string): {
     category = "MEDIA_UNAVAILABLE";
   } else if (/requested format is not available|no such format|format is not available/i.test(s)) {
     category = "FORMAT_UNAVAILABLE";
+  } else if (/unable to obtain file audio codec/i.test(s)) {
+    // Audio asked of a video with no sound: yt-dlp's audio step finds no
+    // audio stream to take. Reproduced on the server 2026-12-21 with a silent
+    // clip; it was the cause of the week's Facebook and Instagram
+    // "couldn't be prepared" failures.
+    category = "NO_AUDIO";
   } else if (/ffmpeg|postprocess|merger|conversion/i.test(s)) {
     category = "CONVERSION_FAILED";
   } else if (
@@ -750,8 +765,12 @@ export function userFacingError(err: unknown): {
   // is reached only once every address has said no. It was reported as a sign
   // in being needed or as "no video at that link", which sent visitors looking
   // for a fault in their link. If the server moves country, revisit this.
+  // Eporner shows the server a page titled "Age verification" with no
+  // player, direct and through every exit (all in France, checked
+  // 2026-12-21), and yt-dlp then says it cannot find the video's hash: 13
+  // lookups in the week were told "Couldn't read that link" for it.
   if (
-    /\[(?:PornHub|YouPorn|RedTube|Tube8|XVideos|XNXX|XHamster)[^\]]*\][^\n]*(?:no video formats|redirection detected|requires? login|only works when logged)/i.test(
+    /\[(?:PornHub|YouPorn|RedTube|Tube8|XVideos|XNXX|XHamster)[^\]]*\][^\n]*(?:no video formats|redirection detected|requires? login|only works when logged)|\[Eporner\][^\n]*unable to extract hash/i.test(
       msg,
     )
   ) {

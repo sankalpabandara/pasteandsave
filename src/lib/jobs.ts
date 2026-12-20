@@ -22,6 +22,7 @@ import {
   exitBroke,
   exitUnreachable,
   failureFingerprint,
+  failureReason,
   isYouTube,
 } from "./ytdlp";
 import { noteProxyRefused, proxyGeneration, rotateProxyNow } from "./proxy-health";
@@ -29,7 +30,14 @@ import { BusyError, VisitorBusyError, jobLimiter, jobsPerVisitor } from "./concu
 import { pickProbeUrl, cdnAcceptsDirect } from "./cdn-probe";
 import { recordProxyUsage } from "./proxy-budget";
 import { infoExit, infoFor, takeInfo } from "./info-cache";
-import { DownloadPace } from "./download-pace";
+import {
+  DownloadPace,
+  JOB_HARD_CAP_MS,
+  cannotFinish,
+  extraTimeMs,
+  isCrawling,
+  parseProgress,
+} from "./download-pace";
 import { anotherExit, markExitBad, markExitBadFor, markExitGood, pickExit, poolActive } from "./proxy-pool";
 import { hostNeedsProxy, shouldTryDirect } from "./proxy-routing";
 import {
@@ -47,7 +55,7 @@ import { readBotStatus, saveStickerCode, takeStickerQuota, withStickerExif } fro
 
 /**
  * Sites whose downloads replay the lookup's own links instead of reading the
- * page a second time.
+ * page a second time: Facebook and Instagram, both on Meta's CDN.
  *
  * Facebook gives different answers to different addresses: most reels come
  * back with around 11 formats, but reel 1147657863865665 had no video at all
@@ -56,12 +64,23 @@ import { readBotStatus, saveStickerCode, takeStickerQuota, withStickerExif } fro
  * the quality the visitor picked, which is what the logged FORMAT_UNAVAILABLE
  * failures were. Its CDN links are not tied to the address that fetched them
  * (an HD file read through WARP downloaded direct in 3 seconds), so replaying
- * them is safe. Kept to Facebook: other sites, TikTok for one, need what the
- * extraction set up along with the links.
+ * them is safe.
+ *
+ * Instagram does the same with sound. A post's lookup can list its audio
+ * stream while a second reading, a moment later, gets only the picture, so an
+ * MP3 the lookup offered failed at the conversion step: 4 Instagram audio
+ * downloads in the week to 2026-12-21, each then sent through the proxy for
+ * the same result. Its links are not tied to the reading address either
+ * (2026-12-21: a post read through a pool exit downloaded direct).
+ *
+ * Kept to these two: other sites, TikTok for one, need what the extraction set
+ * up along with the links.
  */
 function reusesLookup(rawUrl: string): boolean {
   try {
-    return /(?:^|\.)(?:facebook\.com|fb\.watch|fb\.com)$/i.test(new URL(rawUrl).hostname);
+    return /(?:^|\.)(?:facebook\.com|fb\.watch|fb\.com|instagram\.com|instagr\.am)$/i.test(
+      new URL(rawUrl).hostname,
+    );
   } catch {
     return false;
   }
@@ -87,6 +106,8 @@ export type Job = {
   /** Set instead of sticker when the visitor used today's stickers: when they can make more. */
   stickerLimitedUntil?: number;
   createdAt: number;
+  /** When a download finished or failed, so its file is kept a while after a long run. */
+  endedAt?: number;
 };
 
 const jobs = new Map<string, Job>();
@@ -130,10 +151,23 @@ function stopTree(child: ChildProcess | null, signal: NodeJS.Signals = "SIGKILL"
 // A download through a pool exit that is crawling moves to another exit
 // rather than eating the job's deadline. On 15 October one exit passed every
 // YouTube test and still delivered 0.1 MB/s, and a 1080p download on it ran
-// out of time. After 20 seconds, an expected finish at the average pace so far
-// more than six minutes away means the exit is the problem (see
-// download-pace.ts for why not the ETA yt-dlp prints).
-const SLOW_ETA_SECONDS = 6 * 60;
+// out of time. After 20 seconds, more than six minutes to go at under 2 MB/s
+// means the exit is the problem (see isCrawling in download-pace.ts, and why
+// not the ETA yt-dlp prints). Twice per job at most: past that the exits are
+// not the problem, and each switch starts the file again from nothing.
+const MAX_CRAWL_SWITCHES = 2;
+
+// How many downloads may run past the first deadline at once. A long one
+// holds one of the three download slots for up to half an hour, so only one
+// at a time, leaving two for everyone else.
+const MAX_EXTENDED_JOBS = 1;
+let extendedJobs = 0;
+
+// A running job's folder holds the file being written. It is never swept
+// before the hard cap, and a finished one is kept a few minutes after it ends
+// so the visitor can still collect a file that took twenty minutes to make.
+const RUNNING_JOB_KEEP_MS = JOB_HARD_CAP_MS + 5 * 60 * 1000;
+const FINISHED_JOB_KEEP_MS = 5 * 60 * 1000;
 
 // Removes job folders left behind by a previous run of the process.
 //
@@ -171,8 +205,12 @@ export function sweepOrphanedTmpDirs(root = os.tmpdir(), now = Date.now()): numb
     return 0;
   }
   let removed = 0;
+  // A download past its first deadline writes into one file for a long time,
+  // so its folder's own date can look old while it is still in use.
+  const live = new Set([...jobs.values()].map((j) => j.tmpDir));
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
+    if (live.has(path.join(root, entry.name))) continue;
     const ours = entry.name.startsWith(TMP_PREFIX);
     const ytdlp = entry.name.startsWith(MEI_PREFIX);
     if (!ours && !ytdlp) continue;
@@ -200,7 +238,13 @@ setInterval(() => sweepOrphanedTmpDirs(), 60 * 60 * 1000).unref?.();
 function sweepStaleJobs() {
   const now = Date.now();
   for (const [id, job] of jobs) {
-    if (now - job.createdAt > JOB_TTL_MS) {
+    const age = now - job.createdAt;
+    const ended = job.status === "done" || job.status === "error";
+    if (!ended) {
+      if (age > RUNNING_JOB_KEEP_MS) cleanupJob(id);
+      continue;
+    }
+    if (age > JOB_TTL_MS && now - (job.endedAt ?? job.createdAt) > FINISHED_JOB_KEEP_MS) {
       cleanupJob(id);
     }
   }
@@ -773,23 +817,61 @@ export function startJob(opts: StartJobOptions): string {
   // links it holds were signed for an address that is gone.
   const startGeneration = proxyGeneration();
 
-  // One deadline for the whole job, retry included, so a download can never
-  // hold its slot indefinitely.
-  const killTimer = setTimeout(() => {
-    job.status = "error";
-    job.error = "That took too long and was stopped. Please try again.";
-    stopTree(current);
-  }, JOB_TIMEOUT_MS);
-
   // The current run's pace, and whether it was stopped for crawling. Reset at
   // the start of every run.
   let pace = new DownloadPace();
   let slowExit = false;
+  let crawlSwitches = 0;
+  let runStartedAt = Date.now();
   // Whether the current run uses links saved by an earlier extraction.
   let savedLinks = false;
+  const jobStartedAt = Date.now();
+
+  const stopForTime = (message: string) => {
+    if (job.status === "error") return;
+    job.status = "error";
+    job.error = message;
+    stopTree(current);
+  };
+
+  // One deadline for the whole job, retry included, so a download can never
+  // hold its slot indefinitely. At ten minutes a download that is still
+  // getting somewhere is given the time its pace says it needs, up to half
+  // an hour in all. 17 jobs from 13 to 21 December were stopped at ten
+  // minutes: 8 YouTube, 4 ok.ru, and Twitch, VK and on24 recordings.
+  let extended = false;
+  let killTimer: ReturnType<typeof setTimeout>;
+  const checkDeadline = () => {
+    const now = Date.now();
+    const more =
+      extended || extendedJobs < MAX_EXTENDED_JOBS
+        ? extraTimeMs({
+            now,
+            startedAt: jobStartedAt,
+            converting: job.status === "converting",
+            secondsLeft: job.status === "downloading" ? pace.secondsLeft(now) : null,
+          })
+        : null;
+    if (more !== null) {
+      if (!extended) {
+        extended = true;
+        extendedJobs++;
+        console.warn(`[job ${id}] still going at the deadline, given ${Math.round(more / 1000)}s more host=${safeHost(opts.url)}`);
+      }
+      killTimer = setTimeout(checkDeadline, more);
+      return;
+    }
+    stopForTime("That took too long and was stopped. Try again, or pick a lower quality.");
+  };
+  killTimer = setTimeout(checkDeadline, JOB_TIMEOUT_MS);
 
   const finish = () => {
     clearTimeout(killTimer);
+    if (extended) {
+      extended = false;
+      extendedJobs--;
+    }
+    job.endedAt = Date.now();
     if (claimedDub) fs.rm(claimedDub.dir, { recursive: true, force: true }, () => {});
     releaseOnce();
   };
@@ -811,17 +893,40 @@ export function startJob(opts: StartJobOptions): string {
   };
 
   const handleLine = (line: string) => {
-    const dl = line.match(/\[download\]\s+([\d.]+)%/);
+    const dl = parseProgress(line);
     if (dl) {
+      if (job.status === "error") return;
       job.status = "downloading";
-      job.percent = Math.min(99, parseFloat(dl[1]));
-      if (currentExit && !slowExit) {
-        const seconds = pace.update(parseFloat(dl[1]), Date.now());
-        if (seconds !== null && seconds > SLOW_ETA_SECONDS && anotherExit(triedExits)) {
-          slowExit = true;
-          console.warn(`[job ${id}] pool exit is crawling (${seconds}s left at its average pace), moving to another`);
-          stopTree(current);
-        }
+      job.percent = Math.min(99, dl.percent);
+      if (slowExit) return;
+      const now = Date.now();
+      const seconds = pace.update(dl.percent, now, dl.totalBytes);
+      const rate = pace.bytesPerSecond(now);
+      if (
+        currentExit &&
+        crawlSwitches < MAX_CRAWL_SWITCHES &&
+        isCrawling(seconds, rate) &&
+        anotherExit(triedExits)
+      ) {
+        slowExit = true;
+        crawlSwitches++;
+        console.warn(
+          `[job ${id}] pool exit is crawling (${seconds}s left at its average pace${rate === null ? "" : `, ${(rate / 1048576).toFixed(1)} MB/s`}), moving to another`,
+        );
+        stopTree(current);
+        return;
+      }
+      // Too slow to finish even with the extra time a long download gets:
+      // said now, a minute in, rather than after ten minutes of waiting.
+      if (cannotFinish({ now, startedAt: jobStartedAt, runStartedAt, secondsLeft: seconds })) {
+        console.warn(
+          `[job ${id}] stopped early, ${seconds}s left at its average pace${rate === null ? "" : ` (${(rate / 1048576).toFixed(1)} MB/s)`} host=${safeHost(opts.url)}`,
+        );
+        stopForTime(
+          opts.mode === "video"
+            ? "This video would take too long to download here. Pick a lower quality, or save the audio only."
+            : "This would take too long to download here. Please try again later.",
+        );
       }
       return;
     }
@@ -834,6 +939,7 @@ export function startJob(opts: StartJobOptions): string {
   const run = (proxyFlags: string[], infoJson: string | null = null) => {
     pace = new DownloadPace();
     slowExit = false;
+    runStartedAt = Date.now();
     savedLinks = infoJson !== null;
     const child = spawn(YTDLP_PATH, buildArgs(proxyFlags, infoJson), {
       windowsHide: true,
@@ -1015,7 +1121,7 @@ export function startJob(opts: StartJobOptions): string {
         // shapes appeared, never the text. Without them five YouTube failures
         // in two days read only "INTERNAL_ERROR", with nothing to go on.
         console.error(
-          `[job ${id}] failed category=${category} exit=${code} url_host=${safeHost(opts.url)} proxied=${proxyFlags.length > 0} marks=${failureFingerprint(stderrTail)}`,
+          `[job ${id}] failed category=${category} exit=${code} url_host=${safeHost(opts.url)} proxied=${proxyFlags.length > 0} marks=${failureFingerprint(stderrTail)} why=${failureReason(stderrTail) || "none"}`,
         );
         // A download that has to extract again meets the same bot wall a
         // lookup does, so it reports a refused proxy address the same way.

@@ -22,6 +22,7 @@ import {
 } from "@/lib/x-photos";
 import { fetchTikTokPhotos, tiktokPhotoPost } from "@/lib/tiktok-photos";
 import { SUNO_NOTICE, lookUpSuno, sunoFailure, sunoRef, type SunoSong } from "@/lib/suno";
+import { soundKnownMissing, soundLayoutKnown } from "@/lib/format-sound";
 
 /**
  * A Suno song: its cover under the form's Photos tab, and its lyrics and
@@ -449,9 +450,10 @@ export async function POST(request: NextRequest) {
     // not one: Commons reports no codecs for its images, which read as "has
     // audio", so a photo was offered as MP3 only and the photo row, which sits
     // under the Video tab, was never shown.
-    const audio: AudioOption[] = all.some((f) => !isImageFormat(f) && hasAudio(f))
-      ? AUDIO_OPTIONS
-      : [];
+    // Nor when the list shows a silent video (see format-sound.ts).
+    const media = all.filter((f) => !isImageFormat(f));
+    const silent = soundLayoutKnown(info.extractor_key ?? info.extractor) && soundKnownMissing(media);
+    const audio: AudioOption[] = !silent && media.some(hasAudio) ? AUDIO_OPTIONS : [];
 
     const payload = {
       title: info.title ?? "Untitled",

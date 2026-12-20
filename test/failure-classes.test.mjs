@@ -384,3 +384,51 @@ test("a video blocked in this country is not toured through every exit", () => {
   assert.equal(worthProxyRetry(WEEK.ytGone), false);
   assert.equal(worthProxyRetry(BOT_CURLY), true);
 });
+
+// classifyFailure has a typed return, so it is lifted from its body like
+// userFacingError, with the one function it calls.
+const classifyFailure = (() => {
+  const start = src.indexOf("export function classifyFailure(");
+  assert.notEqual(start, -1);
+  const open = src.indexOf("} {", start) + 2;
+  const messages = src.slice(src.indexOf("const CATEGORY_MESSAGE"), src.indexOf("};", src.indexOf("const CATEGORY_MESSAGE")) + 2)
+    .replace(/: Record<FailureCategory, string>/, "");
+  let depth = 0;
+  for (let j = open; j < src.length; j++) {
+    if (src[j] === "{") depth++;
+    else if (src[j] === "}" && --depth === 0) {
+      return new Function(
+        "isBlockedByPlatform",
+        `${messages}
+         function classifyFailure(stderr) ${src.slice(open, j + 1).replace(/let category: FailureCategory/, "let category")}
+         return classifyFailure;`,
+      )(isBlockedByPlatform);
+    }
+  }
+  throw new Error("could not read classifyFailure");
+})();
+
+test("audio asked of a silent video says so, and is not sent through the proxy", () => {
+  // What yt-dlp printed on the server for a silent clip, 2026-12-21.
+  const msg = "ERROR: Postprocessing: WARNING: unable to obtain file audio codec with ffprobe";
+  const r = classifyFailure(msg);
+  assert.equal(r.category, "NO_AUDIO");
+  assert.match(r.message, /no sound/);
+  assert.doesNotMatch(r.message, /[-‐-―]/);
+  assert.equal(worthProxyRetry(msg), false);
+  // Any other ffmpeg failure is still a conversion failure, and is not
+  // retried through the proxy either: it would fail the same way.
+  const merge = "ERROR: Postprocessing: Conversion failed!";
+  assert.equal(classifyFailure(merge).category, "CONVERSION_FAILED");
+  assert.equal(worthProxyRetry(merge), false);
+  // A plain download error still is.
+  assert.equal(worthProxyRetry("ERROR: unable to download video data: HTTP Error 403: Forbidden"), true);
+});
+
+test("Eporner's age wall is named for what it is, and not toured through exits", () => {
+  const msg = "ERROR: [Eporner] abc123: Unable to extract hash; please report this issue on  <url>";
+  assert.equal(userFacingError(new Error(msg)).code, "AGE_CHECK_REGION");
+  assert.equal(worthProxyRetry(msg), false);
+  // Another site that cannot find its hash is not taken for an age wall.
+  assert.notEqual(userFacingError(new Error("ERROR: [SomeSite] 1: Unable to extract hash")).code, "AGE_CHECK_REGION");
+});
