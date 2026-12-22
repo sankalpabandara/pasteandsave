@@ -44,8 +44,11 @@ import {
   AGE_CHECK_COUNTRY_MESSAGE,
   isRegionExit,
   nextRegionExit,
+  regionExit,
   regionExitAllowed,
+  regionExitEnabled,
   regionKindOf,
+  youtubeMayAnswerElsewhere,
 } from "./region-exit";
 import { countryOf } from "./geoip";
 import { lookUpThreadsInfo, threadsPost } from "./threads";
@@ -1098,19 +1101,32 @@ export function startJob(opts: StartJobOptions): string {
           // Pornhub answers a link from another address with HTTP 474.
           const onRegion = isRegionExit(currentExit);
           const regionRefused = onRegion && /HTTP Error 4\d\d/i.test(stderrTail);
+          // YouTube reading its own page again and finding only thumbnails, or
+          // a bot check: the address. Not links the lookup saved, whose 403 is
+          // most often only their age and gets fresh links first.
+          const youtubeRefused = isYouTube(opts.url) && !fromSaved && youtubeMayAnswerElsewhere(stderrTail);
           const refused =
-            addressRefused || (currentExit !== undefined && exitBroke(stderrTail)) || answeredNo || regionRefused;
+            addressRefused ||
+            (currentExit !== undefined && exitBroke(stderrTail)) ||
+            answeredNo ||
+            regionRefused ||
+            youtubeRefused;
           const stale =
             proxyGeneration() !== startGeneration || /HTTP Error 403/i.test(stderrTail);
           if (refused || stale) {
             freshStarts++;
             let ready = true;
             let nextFlags = proxyFlags;
+            // A YouTube download refused on a pool exit goes to Tor next, where
+            // its lookup would have gone too (see youtubeMayAnswerElsewhere):
+            // on 2026-12-22 the other exits only gave thumbnails as well.
             const nextExit =
               refused && currentExit
                 ? onRegion
                   ? (nextRegionExit(currentExit) ?? undefined)
-                  : pickExit(triedExits, undefined, host)
+                  : isYouTube(opts.url) && regionExitEnabled()
+                    ? regionExit(opts.url, "geo")
+                    : pickExit(triedExits, undefined, host)
                 : undefined;
             // Out for everyone when the exit itself failed or crawled, or
             // YouTube (what the manager tests with) refused it; otherwise out
