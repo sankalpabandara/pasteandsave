@@ -1247,9 +1247,15 @@ export async function fetchInfo(url: string, opts: { visitorCountry?: string | n
   const country = opts.visitorCountry ?? null;
   const youtube = regionExitEnabled() && isYouTube(url);
   const started = Date.now();
+  // Three circuits: one in a few meets YouTube's bot check, and each costs
+  // seconds where the refused addresses cost a minute. When none answers, the
+  // pool is asked as before and the same circuits are not asked again.
+  let triedRegion = false;
   if (youtube && Date.now() < youtubeViaRegionUntil) {
-    const got = await viaRegionExit(url, "geo", 1);
+    triedRegion = true;
+    const got = await viaRegionExit(url, "geo", 3);
     if (got) return got;
+    youtubeViaRegionUntil = 0;
   }
   const ageOk = regionExitAllowed("age", country);
   // Sites that wall the server's country for every video go round it first:
@@ -1266,8 +1272,8 @@ export async function fetchInfo(url: string, opts: { visitorCountry?: string | n
     if (err instanceof UnsupportedSiteError) throw err;
     // YouTube refusing every address of ours: Tor, twice if the browser's two
     // minutes still allow it.
-    if (youtube && youtubeTurnedUsAway(err)) {
-      const got = await viaRegionExit(url, "geo", Date.now() - started < 60_000 ? 2 : 1);
+    if (youtube && !triedRegion && youtubeTurnedUsAway(err)) {
+      const got = await viaRegionExit(url, "geo", Date.now() - started < 60_000 ? 3 : 1);
       if (got) {
         youtubeViaRegionUntil = Date.now() + YOUTUBE_REGION_WINDOW_MS;
         return got;
