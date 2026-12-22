@@ -101,14 +101,18 @@ function liftUserFacingError() {
          class SiteUnavailableHereError extends Error {}
          class PlatformBlockedError extends Error {}
          class LiveNowError extends Error {}
+         class VisitorAgeCheckError extends Error {
+           constructor(host) { super("age check country: " + host); }
+         }
+         const AGE_CHECK_COUNTRY_MESSAGE = "This site asks visitors from your country to prove their age first, so we can't get the video for you.";
          function userFacingError(err) ${src.slice(open, j + 1)}
-         return { userFacingError, PlatformBlockedError };`,
+         return { userFacingError, PlatformBlockedError, VisitorAgeCheckError };`,
       )(isBlockedByPlatform);
     }
   }
   throw new Error("could not read userFacingError");
 }
-const { userFacingError, PlatformBlockedError } = liftUserFacingError();
+const { userFacingError, PlatformBlockedError, VisitorAgeCheckError } = liftUserFacingError();
 const failureReason = (() => {
   const start = src.indexOf("export function failureReason(");
   const open = src.indexOf("{", start);
@@ -431,4 +435,31 @@ test("Eporner's age wall is named for what it is, and not toured through exits",
   assert.equal(worthProxyRetry(msg), false);
   // Another site that cannot find its hash is not taken for an age wall.
   assert.notEqual(userFacingError(new Error("ERROR: [SomeSite] 1: Unable to extract hash")).code, "AGE_CHECK_REGION");
+});
+
+test("a visitor whose own country asks for the age check is told so", async () => {
+  const r = userFacingError(new VisitorAgeCheckError("xhamster.com"));
+  assert.equal(r.code, "AGE_CHECK_COUNTRY");
+  assert.equal(r.status, 451);
+  assert.match(r.error, /your country/);
+  assert.doesNotMatch(r.error, /[-‐-―]/);
+  // The real message, as region-exit.ts words it, is the one shown.
+  const { AGE_CHECK_COUNTRY_MESSAGE } = await import("../src/lib/region-exit.ts");
+  assert.ok(src.includes("AGE_CHECK_COUNTRY_MESSAGE"));
+  assert.equal(r.error, AGE_CHECK_COUNTRY_MESSAGE);
+});
+
+test("the region exit's age wall test matches the age wall answer", async () => {
+  const { isAgeWall } = await import("../src/lib/region-exit.ts");
+  for (const msg of [
+    "ERROR: [XHamster] 1509445: No video formats found!",
+    "ERROR: [XVideos] 1: No video formats found!",
+    "ERROR: [PornHub] ph1: Redirection detected; the video may be deleted or require login",
+    "ERROR: [YouPorn] 1: This video requires login",
+    "ERROR: [Eporner] 95008: Unable to extract hash; please report this issue",
+    "ERROR: [PornHub] ph5: PornHub said: This video has been disabled",
+    "ERROR: [youtube] x: The uploader has not made this video available in your country",
+  ]) {
+    assert.equal(userFacingError(new Error(msg)).code === "AGE_CHECK_REGION", isAgeWall(msg), msg);
+  }
 });

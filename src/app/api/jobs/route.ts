@@ -9,7 +9,7 @@ import { BusyError, VisitorBusyError } from "@/lib/concurrency";
 import { logEvent } from "@/lib/analytics";
 import { peekExtractorKey } from "@/lib/info-cache";
 import { proxyBudgetOk } from "@/lib/proxy-budget";
-import { resolveShareLink } from "@/lib/share-links";
+import { resolveLink } from "@/lib/resolve-link";
 import { rememberedEmbed } from "@/lib/page-embeds";
 import { tiktokVideoAddress } from "@/lib/tiktok-photos";
 import { parseClip } from "@/lib/sticker-clip";
@@ -51,7 +51,7 @@ export async function POST(request: NextRequest) {
   // Same resolution the lookup did, so the cached extractor output is found
   // under the same key rather than being fetched a second time, and so a share
   // link pressed straight through to download behaves like any other address.
-  const resolved = (await resolveShareLink(url)) ?? url;
+  const resolved = (await resolveLink(url)) ?? url;
   // A page with a player in it was turned into the player's address at lookup.
   const target = rememberedEmbed(resolved) ?? resolved;
   // A TikTok slideshow's photos are kept under its /photo/ address; its

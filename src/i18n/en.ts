@@ -183,6 +183,7 @@ export const dict = {
     SITE_UNAVAILABLE_HERE: "We can't fetch from that site here. Everything else still works.",
     AGE_CHECK_REGION:
       "This site asks visitors from our server's country to prove their age first, so it won't give us the video. Other sites still work.",
+    AGE_CHECK_COUNTRY: "This site asks visitors from your country to prove their age first, so we can't get the video for you.",
     DRM_PROTECTED: "This video is copy protected, so it can't be downloaded.",
     SITE_NOT_SUPPORTED: "Downloads from this site aren't supported.",
     MEDIA_REMOVED: "This video was removed or is no longer available.",

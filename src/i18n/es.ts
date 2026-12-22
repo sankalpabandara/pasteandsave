@@ -180,6 +180,7 @@ export const dict: Dict = {
     SITE_UNAVAILABLE_HERE: "No podemos descargar de ese sitio desde aquí. Todo lo demás sigue funcionando.",
     AGE_CHECK_REGION:
       "Este sitio pide a los visitantes del país de nuestro servidor que demuestren su edad, así que no nos da el video. Los demás sitios siguen funcionando.",
+    AGE_CHECK_COUNTRY: "Este sitio pide a los visitantes de tu país que demuestren su edad, así que no podemos traerte el video.",
     DRM_PROTECTED: "Este video tiene protección anticopia, así que no se puede descargar.",
     SITE_NOT_SUPPORTED: "No se admiten descargas de este sitio.",
     MEDIA_REMOVED: "Este video se eliminó o ya no está disponible.",

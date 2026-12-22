@@ -41,6 +41,15 @@ import {
 import { anotherExit, markExitBad, markExitBadFor, markExitGood, pickExit, poolActive } from "./proxy-pool";
 import { hostNeedsProxy, shouldTryDirect } from "./proxy-routing";
 import {
+  AGE_CHECK_COUNTRY_MESSAGE,
+  isRegionExit,
+  nextRegionExit,
+  regionExitAllowed,
+  regionKindOf,
+} from "./region-exit";
+import { countryOf } from "./geoip";
+import { lookUpThreadsInfo, threadsPost } from "./threads";
+import {
   WEBP_LADDER,
   WEBP_MAX_BYTES,
   clipArgs,
@@ -73,12 +82,15 @@ import { readBotStatus, saveStickerCode, takeStickerQuota, withStickerExif } fro
  * the same result. Its links are not tied to the reading address either
  * (2026-12-21: a post read through a pool exit downloaded direct).
  *
- * Kept to these two: other sites, TikTok for one, need what the extraction set
+ * Threads has no extractor in yt-dlp at all: its lookup is written by
+ * threads.ts from the post's embed page, so the download can only replay it.
+ *
+ * Kept to these: other sites, TikTok for one, need what the extraction set
  * up along with the links.
  */
 function reusesLookup(rawUrl: string): boolean {
   try {
-    return /(?:^|\.)(?:facebook\.com|fb\.watch|fb\.com|instagram\.com|instagr\.am)$/i.test(
+    return /(?:^|\.)(?:facebook\.com|fb\.watch|fb\.com|instagram\.com|instagr\.am|threads\.com|threads\.net)$/i.test(
       new URL(rawUrl).hostname,
     );
   } catch {
@@ -789,7 +801,13 @@ export function startJob(opts: StartJobOptions): string {
   // a Facebook reel held back from this address: the download reads from the
   // same exit rather than finding out the hard way.
   const lookupExit = onList ? undefined : infoExit(opts.url);
-  if (lookupExit) {
+  // A link read round an age wall is not downloaded for a visitor whose own
+  // country asks for that check (see region-exit.ts). The lookup said so to
+  // them already; this covers a download asked for without one, or after
+  // somebody else's lookup of the same link.
+  const barredByCountry =
+    isRegionExit(lookupExit) && !regionExitAllowed(regionKindOf(lookupExit)!, countryOf(opts.owner ?? ""));
+  if (lookupExit && !barredByCountry) {
     currentExit = lookupExit;
     triedExits.push(lookupExit);
     jobProxy = exitArgs(lookupExit);
@@ -821,6 +839,10 @@ export function startJob(opts: StartJobOptions): string {
   // the start of every run.
   let pace = new DownloadPace();
   let slowExit = false;
+  // Whether the current run goes through an exit at all. A download whose
+  // page was read through an exit can still fetch its file directly, and a
+  // slow direct fetch is not the exit's fault.
+  let runViaExit = false;
   let crawlSwitches = 0;
   let runStartedAt = Date.now();
   // Whether the current run uses links saved by an earlier extraction.
@@ -904,9 +926,10 @@ export function startJob(opts: StartJobOptions): string {
       const rate = pace.bytesPerSecond(now);
       if (
         currentExit &&
+        runViaExit &&
         crawlSwitches < MAX_CRAWL_SWITCHES &&
         isCrawling(seconds, rate) &&
-        anotherExit(triedExits)
+        (isRegionExit(currentExit) ? nextRegionExit(currentExit) !== null : anotherExit(triedExits))
       ) {
         slowExit = true;
         crawlSwitches++;
@@ -941,6 +964,7 @@ export function startJob(opts: StartJobOptions): string {
     slowExit = false;
     runStartedAt = Date.now();
     savedLinks = infoJson !== null;
+    runViaExit = proxyFlags.length > 0;
     const child = spawn(YTDLP_PATH, buildArgs(proxyFlags, infoJson), {
       windowsHide: true,
       detached: OWN_GROUP,
@@ -1061,28 +1085,42 @@ export function startJob(opts: StartJobOptions): string {
           const answeredNo =
             currentExit !== undefined &&
             /no video formats|cannot parse data|unable to extract|redirection detected/i.test(stderrTail);
-          const refused = addressRefused || (currentExit !== undefined && exitBroke(stderrTail)) || answeredNo;
+          // Through Tor any refusal of the file is the circuit's address:
+          // Pornhub answers a link from another address with HTTP 474.
+          const onRegion = isRegionExit(currentExit);
+          const regionRefused = onRegion && /HTTP Error 4\d\d/i.test(stderrTail);
+          const refused =
+            addressRefused || (currentExit !== undefined && exitBroke(stderrTail)) || answeredNo || regionRefused;
           const stale =
             proxyGeneration() !== startGeneration || /HTTP Error 403/i.test(stderrTail);
           if (refused || stale) {
             freshStarts++;
             let ready = true;
             let nextFlags = proxyFlags;
-            const nextExit = refused && currentExit ? pickExit(triedExits, undefined, host) : undefined;
+            const nextExit =
+              refused && currentExit
+                ? onRegion
+                  ? (nextRegionExit(currentExit) ?? undefined)
+                  : pickExit(triedExits, undefined, host)
+                : undefined;
             // Out for everyone when the exit itself failed or crawled, or
             // YouTube (what the manager tests with) refused it; otherwise out
             // only for this site, and still there for the rest.
-            if (refused && currentExit) {
+            if (refused && currentExit && !onRegion) {
               if (wasSlow || exitUnreachable(stderrTail) || isYouTube(opts.url)) markExitBad(currentExit);
               else markExitBadFor(host, currentExit);
             }
             if (nextExit) {
-              console.warn(`[job ${id}] pool exit refused, moving to another`);
+              console.warn(`[job ${id}] ${onRegion ? "region exit circuit" : "pool exit"} refused, moving to another`);
               currentExit = nextExit;
               triedExits.push(nextExit);
               jobProxy = exitArgs(nextExit);
               nextFlags = jobProxy;
-            } else if (addressRefused) {
+            } else if (onRegion && refused) {
+              // Every circuit this link may use has been refused. Starting
+              // again on the last one would only be refused once more.
+              ready = false;
+            } else if (addressRefused && !onRegion) {
               // No other healthy exit, or no pool at all: swap the single
               // proxy's address. Once per download. If the address it is given
               // is refused too, the swap's own retries are already spent, and
@@ -1270,6 +1308,15 @@ export function startJob(opts: StartJobOptions): string {
       });
     });
 
+  if (barredByCountry) {
+    console.log(`[job ${id}] not offered the region exit for this visitor's country host=${host}`);
+    job.status = "error";
+    job.error = AGE_CHECK_COUNTRY_MESSAGE;
+    fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    finish();
+    return id;
+  }
+
   if (jobProxy.length === 0 && !reusesLookup(opts.url)) {
     // Nothing here goes through the proxy, so there is nothing to save.
     run([]);
@@ -1320,6 +1367,18 @@ export function startJob(opts: StartJobOptions): string {
         console.log(`[job ${id}] reused the lookup's metadata, no second extraction`);
       } catch {
         // Could not stage it; fall through and extract as normal.
+      }
+    }
+    if (!infoJson && threadsPost(opts.url)) {
+      const info = await lookUpThreadsInfo(opts.url).catch(() => null);
+      if (info) {
+        const target = path.join(tmpDir, INFO_NAME);
+        try {
+          fs.writeFileSync(target, JSON.stringify(info));
+          infoJson = target;
+        } catch {
+          // Could not stage it; the fallback below reports the failure.
+        }
       }
     }
     if (!infoJson) infoJson = await extractInfo();

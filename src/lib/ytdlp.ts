@@ -6,6 +6,19 @@ import { lookupLimiter, QUEUE_WAIT_MS } from "./concurrency";
 import { clearInfo, putInfo } from "./info-cache";
 import { noteProxyRefused, onProxySwapped, rotateProxyNow, rotateScriptPath } from "./proxy-health";
 import { markExitBad, markExitBadFor, markExitGood, pickExit, poolActive } from "./proxy-pool";
+import {
+  AGE_CHECK_COUNTRY_MESSAGE,
+  ageCheckedCountry,
+  isAgeWall,
+  isCountryBlock,
+  nextRegionExit,
+  regionExit,
+  regionExitAllowed,
+  regionExitBase,
+  regionExitEnabled,
+  wallsServerCountry,
+  type RegionKind,
+} from "./region-exit";
 
 // Cached lookups hold links signed for the proxy's address. Once it has a new
 // one they would all be refused, so they go.
@@ -754,6 +767,9 @@ export function userFacingError(err: unknown): {
       code: "SITE_UNAVAILABLE_HERE",
     };
   }
+  if (err instanceof VisitorAgeCheckError || /^age check country: /i.test(msg)) {
+    return { error: AGE_CHECK_COUNTRY_MESSAGE, status: 451, code: "AGE_CHECK_COUNTRY" };
+  }
   // The server is in France, and these sites hold videos back from French
   // visitors until they prove their age. Measured from the server on
   // 2026-10-19: XVideos and xHamster's newest videos had no player direct or
@@ -765,6 +781,9 @@ export function userFacingError(err: unknown): {
   // is reached only once every address has said no. It was reported as a sign
   // in being needed or as "no video at that link", which sent visitors looking
   // for a fault in their link. If the server moves country, revisit this.
+  // Since 2026-12-22 the lookup first goes round the wall through Tor (see
+  // region-exit.ts), so this is reached when that failed too, or when the
+  // visitor's own country asks for the check.
   // Eporner shows the server a page titled "Age verification" with no
   // player, direct and through every exit (all in France, checked
   // 2026-12-21), and yt-dlp then says it cannot find the video's hash: 13
@@ -1121,6 +1140,16 @@ export class DrmProtectedError extends Error {
  * minute deadline, so the visitor would wait ten minutes for "That took too
  * long". Once the stream ends YouTube keeps the recording, and that works.
  */
+/**
+ * An age wall met by a visitor whose own country asks for the check, so the
+ * route around the server's country was not offered (see region-exit.ts).
+ */
+export class VisitorAgeCheckError extends Error {
+  constructor(host: string) {
+    super(`age check country: ${host}`);
+  }
+}
+
 export class LiveNowError extends Error {
   constructor() {
     super("live now: stream still on air");
@@ -1195,7 +1224,96 @@ function exitFailed(url: string, err: unknown): boolean {
 // browser's two minute wait.
 const POOL_START_BY_MS = 70_000;
 
-export async function fetchInfo(url: string): Promise<YtDlpInfo> {
+/**
+ * Reads a link, with a way round a block on the server's country.
+ *
+ * visitorCountry is the two letter code of whoever asked, for the age rule in
+ * region-exit.ts. Left out, an age wall is not routed round.
+ */
+export async function fetchInfo(url: string, opts: { visitorCountry?: string | null } = {}): Promise<YtDlpInfo> {
+  const country = opts.visitorCountry ?? null;
+  const ageOk = regionExitAllowed("age", country);
+  // Sites that wall the server's country for every video go round it first:
+  // asking at home first only costs the visitor the refusal's time.
+  const walled = regionExitEnabled() && wallsServerCountry(url);
+  if (walled && ageOk) {
+    const got = await viaRegionExit(url, "age", 2);
+    if (got) return got;
+  }
+  try {
+    return await fetchInfoRouted(url);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "";
+    if (err instanceof UnsupportedSiteError) throw err;
+    // Any other site that turned the server's country away: once round it,
+    // twice for an age wall, whose circuits differ more often.
+    if (regionExitEnabled() && !walled && !isYouTube(url)) {
+      const kind: RegionKind | null = isAgeWall(msg) ? "age" : isCountryBlock(msg) ? "geo" : null;
+      if (kind && regionExitAllowed(kind, country)) {
+        const got = await viaRegionExit(url, kind, kind === "age" ? 2 : 1);
+        if (got) return got;
+      }
+    }
+    if (isAgeWall(msg) && ageCheckedCountry(country)) throw new VisitorAgeCheckError(safeHostname(url));
+    throw err;
+  }
+}
+
+/**
+ * A lookup through the region exit, on up to `rounds` circuits. Null when the
+ * exit is down or every circuit was turned away, so the caller goes on as it
+ * would have without it. A final answer (removed, private, unsupported) is
+ * thrown: it is the truth about the video, whichever country asked.
+ */
+async function viaRegionExit(url: string, kind: RegionKind, rounds: number): Promise<YtDlpInfo | null> {
+  const host = safeHostname(url);
+  if (!(await proxyReachable(regionExitBase()))) {
+    console.warn(`[info] ${host}: the region exit is not answering`);
+    return null;
+  }
+  let exit: string | null = regionExit(url, kind);
+  for (let round = 0; round < rounds && exit; round++) {
+    const release = await lookupLimiter.acquire(QUEUE_WAIT_MS);
+    try {
+      const stdout = await runYtDlp(
+        [
+          "--dump-single-json",
+          "--no-playlist",
+          "--no-warnings",
+          ...EXTRACTOR_ARGS,
+          ...networkArgs(),
+          ...siteArgs(url),
+          "--proxy",
+          exit,
+          "--",
+          url,
+        ],
+        45_000,
+      );
+      putInfo(url, stdout, exit);
+      console.log(`[info] ${host} answered through the region exit (${kind})`);
+      return parseInfoJson(stdout);
+    } catch (err) {
+      if (err instanceof UnsupportedSiteError) throw err;
+      const why = err instanceof Error ? err.message : String(err);
+      // Turned away, out of time or a broken circuit: the next circuit leaves
+      // from another address. Anything else is the video's own answer.
+      const tryAgain =
+        isAgeWall(why) ||
+        isCountryBlock(why) ||
+        exitUnreachable(why) ||
+        /timed out|timeout|unable to download (?:webpage|json)|HTTP Error (?:403|429|474|5\d\d)|connection (?:reset|refused|aborted)|SOCKS/i.test(why);
+      console.warn(`[info] ${host}: region exit round ${round + 1} failed (${failureFingerprint(err)})`);
+      if (!tryAgain) throw err;
+      exit = nextRegionExit(exit);
+    } finally {
+      release();
+    }
+  }
+  return null;
+}
+
+async function fetchInfoRouted(url: string): Promise<YtDlpInfo> {
   // Through the WARP pool when it has healthy exits. A refused or stalled exit
   // is dropped and the next one tried straight away, so the visitor is never
   // the one who finds out an address went bad, and never waits for a swap:

@@ -1,0 +1,25 @@
+# PasteAndSave: the Tor client behind src/lib/region-exit.ts.
+#
+# Client only: no relay, no exit, SOCKS on loopback only. Installed from
+# Ubuntu's own tor package and copied to /etc/tor/torrc (the original is kept
+# at /root/torrc.original-20261222), then: systemctl restart tor
+#
+# It exists because the server and every WARP exit are placed in France, and
+# some sites hold every video back from France behind an age check page
+# (xHamster, XVideos, Eporner, and Pornhub at times). YouTube refuses Tor, so
+# YouTube never comes here.
+
+SocksPort 127.0.0.1:9050 IsolateSOCKSAuth
+ClientOnly 1
+
+# One circuit per SOCKS name: region-exit.ts names a circuit after the link,
+# and the download asks for the same name, so it leaves from the address that
+# read the page. Kept 30 minutes, longer than a lookup is remembered (20).
+MaxCircuitDirtiness 1800
+
+# Exits only in countries where these sites do not ask for proof of age. Not
+# France, the UK, Germany, Italy, Ireland, the US or Australia.
+ExitNodes {nl},{se},{ch},{ro},{is},{fi},{no},{lu},{at},{cz},{dk},{bg},{md}
+StrictNodes 1
+
+Log notice syslog

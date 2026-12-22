@@ -23,6 +23,10 @@ import {
 import { fetchTikTokPhotos, tiktokPhotoPost } from "@/lib/tiktok-photos";
 import { SUNO_NOTICE, lookUpSuno, sunoFailure, sunoRef, type SunoSong } from "@/lib/suno";
 import { soundKnownMissing, soundLayoutKnown } from "@/lib/format-sound";
+import { countryOf } from "@/lib/geoip";
+import { ageCheckedCountry, wallsServerCountry } from "@/lib/region-exit";
+import { lookUpThreadsInfo, threadsPost } from "@/lib/threads";
+import { putInfo } from "@/lib/info-cache";
 
 /**
  * A Suno song: its cover under the form's Photos tab, and its lyrics and
@@ -85,7 +89,8 @@ function xPhotoPayload(photos: XPhoto[]) {
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { BusyError, lookupLimiter, MAX_LOOKUP_QUEUE } from "@/lib/concurrency";
 import { logEvent } from "@/lib/analytics";
-import { isShareLink, resolveShareLink } from "@/lib/share-links";
+import { isShareLink } from "@/lib/share-links";
+import { resolveLink } from "@/lib/resolve-link";
 
 export const runtime = "nodejs";
 
@@ -282,9 +287,15 @@ export async function POST(request: NextRequest) {
   // extractor matches. Resolving to the canonical one here, before the cache is
   // consulted, means the lookup and the download agree on a single key and the
   // visitor is not told the link is from a site we cannot download from.
-  const target = (await resolveShareLink(url)) ?? url;
+  const target = (await resolveLink(url)) ?? url;
 
-  const cached = cacheGet(target);
+  // Whoever asked, for the age rule in region-exit.ts. A visitor from a
+  // country that asks these sites for proof of age is not handed a list that
+  // was read round that check for somebody else.
+  const visitorCountry = countryOf(clientIp(request));
+  const ageBarred = ageCheckedCountry(visitorCountry) && wallsServerCountry(target);
+
+  const cached = ageBarred ? null : cacheGet(target);
   if (cached) return Response.json(cached);
 
   // A Suno song. yt-dlp has no Suno extractor, and Suno locks the audio, so
@@ -323,7 +334,15 @@ export async function POST(request: NextRequest) {
     let source = rememberedEmbed(target) ?? target;
     let info: YtDlpInfo;
     try {
-      info = await fetchInfo(source);
+      // A Threads post: read from its embed page (see threads.ts), and kept
+      // for the download the way a yt-dlp answer is.
+      if (threadsPost(source)) {
+        const found = await lookUpThreadsInfo(source);
+        putInfo(source, JSON.stringify(found));
+        info = found as unknown as YtDlpInfo;
+      } else {
+        info = await fetchInfo(source, { visitorCountry });
+      }
     } catch (e) {
       // An X post with photos and no video. yt-dlp reads only video from X,
       // so the photos are listed from X's embed data instead.
@@ -347,7 +366,7 @@ export async function POST(request: NextRequest) {
       const embed = await embedFromPage(target);
       if (!embed) throw e;
       source = embed;
-      info = await fetchInfo(source);
+      info = await fetchInfo(source, { visitorCountry });
     }
     // Before the success is counted: a list of qualities that all fail at
     // the download is worse than saying so now.
