@@ -790,13 +790,22 @@ export function startJob(opts: StartJobOptions): string {
   // Undefined when there is no pool, which means the single configured proxy.
   const direct = shouldTryDirect(safeHost(opts.url), extractorFingerprint());
   const host = safeHost(opts.url);
-  let currentExit: string | undefined = direct ? undefined : (infoExit(opts.url) ?? pickExit([], undefined, host));
+  // A YouTube lookup that only Tor answered (see region-exit.ts) is followed
+  // there even when the server's own address is thought to work: its links
+  // are signed for the circuit's address.
+  const savedExit = infoExit(opts.url);
+  const followRegion = isYouTube(opts.url) && isRegionExit(savedExit);
+  let currentExit: string | undefined = followRegion
+    ? savedExit
+    : direct
+      ? undefined
+      : (savedExit ?? pickExit([], undefined, host));
   const triedExits: string[] = currentExit ? [currentExit] : [];
   // Proxy flags for one exit. A site off the proxy list gets none from
   // proxyArgs, so once it has proved it needs an exit it is given one outright.
   const onList = hostNeedsProxy(opts.url);
   const exitArgs = (exit?: string) => (onList ? proxyArgs(opts.url, exit) : forceProxyArgs(opts.url, exit));
-  let jobProxy = direct ? [] : proxyArgs(opts.url, currentExit);
+  let jobProxy = followRegion ? exitArgs(currentExit) : direct ? [] : proxyArgs(opts.url, currentExit);
   // A site off the list whose lookup only worked through a pool exit, such as
   // a Facebook reel held back from this address: the download reads from the
   // same exit rather than finding out the hard way.

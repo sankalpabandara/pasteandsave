@@ -6,8 +6,9 @@
 #
 # It exists because the server and every WARP exit are placed in France, and
 # some sites hold every video back from France behind an age check page
-# (xHamster, XVideos, Eporner, and Pornhub at times). YouTube refuses Tor, so
-# YouTube never comes here.
+# (xHamster, XVideos, Eporner, and Pornhub at times). Since 2026-12-22 also
+# YouTube, when it refuses the server and every WARP exit: through these
+# exits it answered every time.
 
 SocksPort 127.0.0.1:9050 IsolateSOCKSAuth
 ClientOnly 1

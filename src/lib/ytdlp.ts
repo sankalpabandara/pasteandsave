@@ -17,6 +17,7 @@ import {
   regionExitBase,
   regionExitEnabled,
   wallsServerCountry,
+  youtubeMayAnswerElsewhere,
   type RegionKind,
 } from "./region-exit";
 
@@ -1230,8 +1231,26 @@ const POOL_START_BY_MS = 70_000;
  * visitorCountry is the two letter code of whoever asked, for the age rule in
  * region-exit.ts. Left out, an age wall is not routed round.
  */
+// While Tor is what answers for YouTube, lookups go there first: asking the
+// refused addresses first cost each visitor about a minute (see
+// youtubeMayAnswerElsewhere in region-exit.ts). Fifteen minutes after the last
+// time the pool failed and Tor answered, the pool is asked first again.
+let youtubeViaRegionUntil = 0;
+const YOUTUBE_REGION_WINDOW_MS = 15 * 60_000;
+
+function youtubeTurnedUsAway(err: unknown): boolean {
+  if (err instanceof PlatformBlockedError || err instanceof SiteUnavailableHereError) return true;
+  return youtubeMayAnswerElsewhere(err instanceof Error ? err.message : "");
+}
+
 export async function fetchInfo(url: string, opts: { visitorCountry?: string | null } = {}): Promise<YtDlpInfo> {
   const country = opts.visitorCountry ?? null;
+  const youtube = regionExitEnabled() && isYouTube(url);
+  const started = Date.now();
+  if (youtube && Date.now() < youtubeViaRegionUntil) {
+    const got = await viaRegionExit(url, "geo", 1);
+    if (got) return got;
+  }
   const ageOk = regionExitAllowed("age", country);
   // Sites that wall the server's country for every video go round it first:
   // asking at home first only costs the visitor the refusal's time.
@@ -1245,6 +1264,15 @@ export async function fetchInfo(url: string, opts: { visitorCountry?: string | n
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";
     if (err instanceof UnsupportedSiteError) throw err;
+    // YouTube refusing every address of ours: Tor, twice if the browser's two
+    // minutes still allow it.
+    if (youtube && youtubeTurnedUsAway(err)) {
+      const got = await viaRegionExit(url, "geo", Date.now() - started < 60_000 ? 2 : 1);
+      if (got) {
+        youtubeViaRegionUntil = Date.now() + YOUTUBE_REGION_WINDOW_MS;
+        return got;
+      }
+    }
     // Any other site that turned the server's country away: once round it,
     // twice for an age wall, whose circuits differ more often.
     if (regionExitEnabled() && !walled && !isYouTube(url)) {
@@ -1301,6 +1329,7 @@ async function viaRegionExit(url: string, kind: RegionKind, rounds: number): Pro
       const tryAgain =
         isAgeWall(why) ||
         isCountryBlock(why) ||
+        (isYouTube(url) && youtubeMayAnswerElsewhere(why)) ||
         exitUnreachable(why) ||
         /timed out|timeout|unable to download (?:webpage|json)|HTTP Error (?:403|429|474|5\d\d)|connection (?:reset|refused|aborted)|SOCKS/i.test(why);
       console.warn(`[info] ${host}: region exit round ${round + 1} failed (${failureFingerprint(err)})`);

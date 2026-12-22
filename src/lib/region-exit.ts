@@ -123,12 +123,34 @@ export function isAgeWall(message: string): boolean {
 
 /**
  * Any other site holding a video back from the server's country. YouTube is
- * left out: it refuses Tor, so the answer would only come slower.
+ * left out here: it has its own test below, as more than its country blocks
+ * send it round.
  */
 export function isCountryBlock(message: string): boolean {
   const s = message || "";
   if (/\[youtube[^\]]*\]/i.test(s)) return false;
   return /not (?:made this video )?available in your (?:country|region)|geo.?restrict|ne souhaite pas la diffuser dans votre pays|IP address is blocked from accessing this post/i.test(
+    s,
+  );
+}
+
+/**
+ * YouTube turning the server away, as opposed to answering about the video.
+ * From 02:00 UTC on 2026-12-22 its player API answered HTTP 403 to the server
+ * and to every WARP exit, so lookups found "only images", while the same
+ * lookup through three Tor circuits (exits outside France) listed every format
+ * up to 1080p, and downloads ran at 0.7 to 1 MB/s. Its French country blocks
+ * (21 lookups since 2026-12-20) are the same story.
+ *
+ * A private, removed, members only or age restricted video is the video's own
+ * answer, and Tor would only say it again more slowly.
+ */
+export function youtubeMayAnswerElsewhere(message: string): boolean {
+  const s = message || "";
+  if (/confirm your age|age.restricted|private video|video is private|members.only|join this channel|been removed|removed by the uploader|account .*terminated|premieres? in|live event will begin/i.test(s)) {
+    return false;
+  }
+  return /confirm you(?:'|’)?re not a bot|requested format is not available|only images are available|no video formats found|HTTP Error 403|unable to download api page|not made this video available in your country|blocked it in your country|claimed content|page needs to be reloaded/i.test(
     s,
   );
 }
