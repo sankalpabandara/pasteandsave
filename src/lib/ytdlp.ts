@@ -1305,8 +1305,24 @@ async function viaRegionExit(url: string, kind: RegionKind, rounds: number): Pro
     console.warn(`[info] ${host}: the region exit is not answering`);
     return null;
   }
+  const youtube = isYouTube(url);
+  let botChecked = false;
   let exit: string | null = regionExit(url, kind);
-  for (let round = 0; round < rounds && exit; round++) {
+  // YouTube's last try: its embedded player. Measured 2026-12-22, every
+  // client but this one met the bot check on every Tor circuit for some
+  // videos, while this one answered on each circuit tried, for each video.
+  // It offers only the 360p file with sound (format 18), which downloads
+  // through the circuit at about 0.4 MB/s, and an MP3 is made from it.
+  // Better than nothing at all, which is what the other clients gave.
+  const embedded = youtube ? ["--extractor-args", "youtube:player_client=web_embedded"] : null;
+  // The circuits run out at three, which is no reason to skip the last try:
+  // it goes out on the first circuit again.
+  for (let round = 0; round <= rounds && (exit || round === rounds); round++) {
+    const lastTry = round === rounds;
+    // The extra round is only YouTube's embedded player, after a bot check.
+    if (lastTry && !(embedded && botChecked)) break;
+    const clientArgs = lastTry && embedded ? embedded : siteArgs(url);
+    if (lastTry) exit = regionExit(url, kind);
     const release = await lookupLimiter.acquire(QUEUE_WAIT_MS);
     try {
       const stdout = await runYtDlp(
@@ -1316,20 +1332,22 @@ async function viaRegionExit(url: string, kind: RegionKind, rounds: number): Pro
           "--no-warnings",
           ...EXTRACTOR_ARGS,
           ...networkArgs(),
-          ...siteArgs(url),
+          ...clientArgs,
           "--proxy",
-          exit,
+          exit!,
           "--",
           url,
         ],
         45_000,
       );
-      putInfo(url, stdout, exit);
-      console.log(`[info] ${host} answered through the region exit (${kind})`);
+      putInfo(url, stdout, exit!);
+      console.log(`[info] ${host} answered through the region exit (${kind}${lastTry ? ", embedded player" : ""})`);
       return parseInfoJson(stdout);
     } catch (err) {
       if (err instanceof UnsupportedSiteError) throw err;
       const why = err instanceof Error ? err.message : String(err);
+      if (youtube && /confirm you(?:'|’)?re not a bot/i.test(why)) botChecked = true;
+      if (lastTry) break;
       // Turned away, out of time or a broken circuit: the next circuit leaves
       // from another address. Anything else is the video's own answer.
       const tryAgain =
@@ -1340,7 +1358,7 @@ async function viaRegionExit(url: string, kind: RegionKind, rounds: number): Pro
         /timed out|timeout|unable to download (?:webpage|json)|HTTP Error (?:403|429|474|5\d\d)|connection (?:reset|refused|aborted)|SOCKS/i.test(why);
       console.warn(`[info] ${host}: region exit round ${round + 1} failed (${failureFingerprint(err)})`);
       if (!tryAgain) throw err;
-      exit = nextRegionExit(exit);
+      exit = nextRegionExit(exit ?? undefined);
     } finally {
       release();
     }
