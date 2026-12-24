@@ -1,10 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
 export default function LoginForm() {
-  const router = useRouter();
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -19,41 +17,40 @@ export default function LoginForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password }),
       });
-      const data = await res.json();
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setError(data.error ?? "Sign in failed.");
+        setError(data.error ?? "Sign in failed. Try again.");
+        setLoading(false);
         return;
       }
-      router.replace("/admin");
-      router.refresh();
+      // A full load, so nothing from before signing in is kept.
+      window.location.replace("/admin");
     } catch {
-      setError("Couldn't reach the server. Try again.");
-    } finally {
+      setError("The server did not answer. Try again.");
       setLoading(false);
     }
   }
 
   return (
-    <form onSubmit={handleSubmit} className="mt-5 space-y-3">
+    <form onSubmit={handleSubmit} className="mt-5">
+      <label htmlFor="admin-password" className="font-medium">
+        Password
+      </label>
       <input
+        id="admin-password"
         type="password"
+        autoComplete="current-password"
         value={password}
         onChange={(e) => setPassword(e.target.value)}
-        placeholder="Password"
+        aria-describedby={error ? "admin-login-error" : undefined}
         autoFocus
-        className="w-full rounded-xl border border-black/10 bg-white/70 px-4 py-3 text-sm outline-none focus:border-violet-500 dark:border-white/10 dark:bg-black/30 dark:text-white"
+        className="a-field mt-1.5 min-h-11 text-base"
       />
-      {error && (
-        <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">
-          {error}
-        </p>
-      )}
-      <button
-        type="submit"
-        disabled={loading || !password}
-        className="w-full rounded-xl bg-violet-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-violet-700 disabled:opacity-50"
-      >
-        {loading ? "Signing in..." : "Sign in"}
+      <p id="admin-login-error" role="alert" className="mt-2 text-[var(--a-problem)] empty:hidden">
+        {error}
+      </p>
+      <button type="submit" disabled={loading || !password} className="a-button a-button-main mt-4 min-h-11 w-full">
+        {loading ? "Signing in" : "Sign in"}
       </button>
     </form>
   );

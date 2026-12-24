@@ -51,17 +51,21 @@ function revokedFile(): string {
   return process.env.ADMIN_REVOKED_FILE || path.join(process.cwd(), "data", "admin-revoked.json");
 }
 
-let revokedBefore: number | null = null;
+// Read from disk on every check, not once and kept. The server loads this file
+// twice, one copy for the pages and one for the API. Signing out went through
+// the API's copy, and the pages' copy never heard: the API refused the old
+// cookie while the panel itself still opened with it (seen 2026-12-24). It is
+// a few bytes, and only the admin's own requests read it.
+let revokedBefore = 0;
 
 function sessionsRevokedBefore(): number {
-  if (revokedBefore === null) {
-    try {
-      revokedBefore = Number(JSON.parse(fs.readFileSync(revokedFile(), "utf8")).before) || 0;
-    } catch {
-      revokedBefore = 0;
-    }
+  try {
+    const saved = Number(JSON.parse(fs.readFileSync(revokedFile(), "utf8")).before) || 0;
+    return Math.max(saved, revokedBefore);
+  } catch {
+    // Never signed out, or the file could not be written: memory has it.
+    return revokedBefore;
   }
-  return revokedBefore;
 }
 
 /** Ends every session issued up to now. */

@@ -124,8 +124,18 @@ export const MAX_LOOKUP_QUEUE = 20;
 // gets a real message instead of a dead request.
 export const QUEUE_WAIT_MS = 25_000;
 
-export const lookupLimiter = new Semaphore(MAX_CONCURRENT_LOOKUPS);
-export const jobLimiter = new Semaphore(MAX_CONCURRENT_JOBS);
+/**
+ * One of these for the whole process. Pages and API routes each load their own
+ * copy of this file, so without it the admin page counted the downloads of a
+ * limiter nothing ever used and would always have said none were running.
+ */
+function shared<T>(name: string, make: () => T): T {
+  const store = globalThis as unknown as Record<symbol, T | undefined>;
+  return (store[Symbol.for(`pasteandsave.${name}`)] ??= make());
+}
+
+export const lookupLimiter = shared("lookupLimiter", () => new Semaphore(MAX_CONCURRENT_LOOKUPS));
+export const jobLimiter = shared("jobLimiter", () => new Semaphore(MAX_CONCURRENT_JOBS));
 export const jobsPerVisitor = new PerKeyLimit(MAX_JOBS_PER_VISITOR);
 
 export class BusyError extends Error {

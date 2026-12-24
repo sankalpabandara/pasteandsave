@@ -96,6 +96,30 @@ function readPool(now: number): PoolMember[] {
   return members;
 }
 
+export type PoolReport = {
+  /** When the manager last wrote the list, in ms. */
+  updatedAt: number;
+  /** The manager has stopped writing, so the site is not using this list. */
+  stale: boolean;
+  members: PoolMember[];
+};
+
+/** The manager's list as it is on disk now, for the admin panel. */
+export function poolReport(now = Date.now()): PoolReport | null {
+  try {
+    const raw = JSON.parse(fs.readFileSync(poolFile(), "utf8")) as { updatedAt?: number; members?: PoolMember[] };
+    if (typeof raw.updatedAt !== "number" || !Array.isArray(raw.members)) return null;
+    const updatedAt = raw.updatedAt * 1000;
+    return {
+      updatedAt,
+      stale: now - updatedAt > STALE_MS,
+      members: raw.members.filter((m) => m && typeof m.name === "string"),
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** Exits that passed their last test and have not been refused here lately. */
 export function healthyExits(now = Date.now()): string[] {
   return readPool(now)

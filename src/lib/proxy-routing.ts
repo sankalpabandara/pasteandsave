@@ -94,22 +94,27 @@ const verdicts = new Map<string, Verdict>();
 // optimisation, and it must never be the reason a download fails.
 const STORE = path.join(process.cwd(), "data", "routing.json");
 
-function load(): void {
+function savedVerdicts(now: number): Map<string, Verdict> {
+  const found = new Map<string, Verdict>();
   try {
     const raw = fs.readFileSync(STORE, "utf8");
     const saved = JSON.parse(raw) as Record<string, Verdict>;
-    const now = Date.now();
     for (const [host, v] of Object.entries(saved)) {
       if (!v || typeof v.direct !== "boolean" || typeof v.at !== "number") continue;
       // Anything already past its own expiry is not worth loading, and the
       // fingerprint check in shouldTryDirect still retires the rest.
       const ttl = v.direct ? REMEMBER_MS : REMEMBER_BLOCKED_MS;
       if (now - v.at > ttl) continue;
-      verdicts.set(host, { direct: v.direct, at: v.at, fp: typeof v.fp === "string" ? v.fp : "" });
+      found.set(host, { direct: v.direct, at: v.at, fp: typeof v.fp === "string" ? v.fp : "" });
     }
   } catch {
     // No file yet, or unreadable. Start empty, exactly as before.
   }
+  return found;
+}
+
+function load(): void {
+  for (const [host, v] of savedVerdicts(Date.now())) verdicts.set(host, v);
 }
 
 // Writes are coalesced: a burst of lookups should not mean a burst of writes,
@@ -159,11 +164,25 @@ export function recordDirectResult(host: string, worked: boolean, fp = ""): void
   save();
 }
 
-/** For the health endpoint, so the routing in effect can be seen. */
+/**
+ * For the health endpoint and the admin panel, so the routing in effect can
+ * be seen.
+ *
+ * The file as well as memory. Pages and API routes each get their own copy of
+ * this module, and only the API's copy learns anything, so the admin page went
+ * on showing what the file held when the server started. Whichever knows
+ * better about a site is used, and what has run out is left out, because the
+ * next visitor's link will test that site afresh.
+ */
 export function routingReport(): Record<string, { direct: boolean; ageMinutes: number }> {
-  const out: Record<string, { direct: boolean; ageMinutes: number }> = {};
   const now = Date.now();
-  for (const [host, v] of verdicts) {
+  const newest = new Map<string, Verdict>(verdicts);
+  for (const [host, v] of savedVerdicts(now)) {
+    if (v.at > (newest.get(host)?.at ?? 0)) newest.set(host, v);
+  }
+  const out: Record<string, { direct: boolean; ageMinutes: number }> = {};
+  for (const [host, v] of newest) {
+    if (now - v.at > (v.direct ? REMEMBER_MS : REMEMBER_BLOCKED_MS)) continue;
     out[host] = { direct: v.direct, ageMinutes: Math.round((now - v.at) / 60000) };
   }
   return out;

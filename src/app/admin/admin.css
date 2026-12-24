@@ -1,0 +1,167 @@
+/* The admin panel's own look: flat, plain, dense enough to read at a glance.
+   Every rule sits under .admin, so nothing here reaches the public site.
+   The two chart colours were checked against both surfaces for contrast and
+   for colour blind readers. */
+.admin {
+  --a-page: #f6f5f3;
+  --a-surface: #ffffff;
+  --a-ink: #1d1a20;
+  --a-soft: #4a4550;
+  --a-muted: #6b6570;
+  --a-line: #e4e1de;
+  --a-hover: #f1efec;
+  --a-accent: #6f3a99;
+  --a-one: #7a3ea8;
+  --a-two: #c47a1a;
+  --a-track: #ebe8e4;
+  --a-problem: #a9271c;
+  --a-watch: #8a5200;
+
+  position: relative;
+  width: 100%;
+  min-height: 100vh;
+  background: var(--a-page);
+  color: var(--a-ink);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.dark .admin {
+  --a-page: #131216;
+  --a-surface: #1b1a1d;
+  --a-ink: #f1eff3;
+  --a-soft: #cbc6d0;
+  --a-muted: #a39dab;
+  --a-line: #312e36;
+  --a-hover: #252329;
+  --a-accent: #c4a1e6;
+  --a-one: #a97bd6;
+  --a-two: #c98a2e;
+  --a-track: #302d35;
+  --a-problem: #f28b80;
+  --a-watch: #e2ac58;
+}
+
+.admin :focus-visible {
+  outline: 2px solid var(--a-accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.admin a.a-link {
+  color: var(--a-accent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--a-accent) 35%, transparent);
+  text-underline-offset: 3px;
+}
+.admin a.a-link:hover {
+  text-decoration-color: currentColor;
+}
+
+.a-panel {
+  min-width: 0;
+  border: 1px solid var(--a-line);
+  border-radius: 6px;
+  background: var(--a-surface);
+}
+
+.a-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.25rem;
+  padding: 0 0.875rem;
+  border: 1px solid var(--a-line);
+  border-radius: 5px;
+  background: var(--a-surface);
+  color: var(--a-ink);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.a-button:hover:not(:disabled) {
+  background: var(--a-hover);
+}
+.a-button:disabled {
+  opacity: 0.55;
+}
+.a-button-main {
+  border-color: var(--a-ink);
+  background: var(--a-ink);
+  color: var(--a-surface);
+}
+.a-button-main:hover:not(:disabled) {
+  background: var(--a-soft);
+}
+
+.a-field {
+  width: 100%;
+  border: 1px solid var(--a-line);
+  border-radius: 5px;
+  background: var(--a-page);
+  color: var(--a-ink);
+  padding: 0.5rem 0.625rem;
+}
+.a-field::placeholder {
+  color: var(--a-muted);
+  opacity: 1;
+}
+
+/* Tables: words to the left, numbers to the right, in columns that line up. */
+.a-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.a-table th {
+  padding: 0 1rem 0.5rem 0;
+  color: var(--a-muted);
+  font-weight: 500;
+  font-size: 0.8125rem;
+  vertical-align: bottom;
+}
+.a-table td {
+  padding: 0.5rem 1rem 0.5rem 0;
+  border-top: 1px solid var(--a-line);
+  vertical-align: top;
+}
+.a-table th:last-child,
+.a-table td:last-child {
+  padding-right: 0;
+}
+.a-table .a-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.a-table th.a-num {
+  white-space: normal;
+}
+/* Long addresses break instead of widening the page, but a name keeps room. */
+.a-table td[data-wrap] {
+  min-width: 6.5rem;
+  overflow-wrap: anywhere;
+}
+
+.a-scroll {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.a-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+@media (max-width: 639px) {
+  .a-table .a-wide {
+    display: none;
+  }
+  .a-table th,
+  .a-table td {
+    padding-right: 0.75rem;
+  }
+  /* The last column still on show, now that the wide ones are hidden. */
+  .a-table tr > :not(.a-wide):not(:has(~ :not(.a-wide))) {
+    padding-right: 0;
+  }
+  .a-button {
+    min-height: 2.75rem;
+  }
+}

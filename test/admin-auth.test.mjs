@@ -54,3 +54,13 @@ test("the logout survives a restart", () => {
   const saved = JSON.parse(fs.readFileSync(process.env.ADMIN_REVOKED_FILE, "utf8"));
   assert.ok(Number(saved.before) > 0);
 });
+
+test("logging out reaches a second copy of this module", async () => {
+  // Pages and API routes each load their own. The API's copy handled the
+  // logout, and the panel went on opening with the old cookie.
+  const pages = await import("../src/lib/auth.ts?pages");
+  const token = auth.createSession();
+  assert.equal(pages.verifySession(token), true);
+  auth.revokeSessions(Date.now() + 1);
+  assert.equal(pages.verifySession(token), false, "the pages' copy refuses it too");
+});

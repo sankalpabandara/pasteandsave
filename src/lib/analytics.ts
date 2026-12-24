@@ -5,21 +5,39 @@ import path from "node:path";
 // First-party analytics. Events are appended to a JSON-lines file so the admin
 // dashboard has real numbers even without Google Analytics. No cookies, no IPs,
 // no personal data is stored, only what was done and when.
+//
+// This file writes and reads them. What the admin panel makes of them is in
+// admin-stats.ts.
+//
+// No relative imports, so the tests can load this file on its own.
 
 const DATA_DIR = path.join(process.cwd(), "data");
 const EVENTS_FILE = path.join(DATA_DIR, "events.jsonl");
 
-// Keep the events log bounded so it can't grow without limit on a busy site.
-// When it exceeds MAX_EVENTS_BYTES we rewrite it with only the most recent
-// KEEP_EVENTS lines.
-const MAX_EVENTS_BYTES = 8 * 1024 * 1024; // ~8 MB
-const KEEP_EVENTS = 50_000;
+// How long events are kept. The panel's longest period is 90 days, held
+// against the 90 before it, so a little more than twice that.
+//
+// It used to be a size, 8 MB, past which only the newest 50,000 lines were
+// kept: at December's traffic that is about seven weeks, so the first trim
+// would have thrown away half of what the longer periods need.
+const KEEP_MS = 190 * 24 * 60 * 60 * 1000;
+// Only once this much more than KEEP_MS has built up, so the file is rewritten
+// about once a week and not on every check.
+const TRIM_SLACK_MS = 7 * 24 * 60 * 60 * 1000;
+// A stop for a flood of events, well past what 190 real days come to (74,000
+// events are 5 MB). Beyond it the newest half is kept, whatever its age.
+const MAX_EVENTS_BYTES = 64 * 1024 * 1024;
 let appendsSinceCheck = 0;
 
-export type EventType = "pageview" | "lookup" | "download" | "review";
+export type EventType = "pageview" | "lookup" | "download" | "result" | "review";
 
 export type AnalyticsEvent = {
   t: number;
+  /**
+   * "download" is written when a download starts and "result" when it ends,
+   * one each. Results began on 2026-12-24; before that nothing recorded
+   * whether a download worked or how big it was.
+   */
   type: EventType;
   site?: string;
   mode?: "video" | "audio";
@@ -40,14 +58,21 @@ export type AnalyticsEvent = {
   /** Which kind of failure, so the common ones can be told apart at a glance. */
   code?: string;
   /**
-   * Whether this download was eligible for the metered proxy, which is the
-   * same test the daily budget gate uses. Not a promise that the proxy was
-   * dialled: proxy-routing may still have found the site reachable direct.
-   * Recorded so spend can be attributed to a platform after the fact.
+   * Whether this download's site is one that refuses the server's own address.
+   * Not a promise that a connection was used: the site may have answered
+   * direct. A result's moved field says what really happened.
    */
   proxied?: boolean;
   /** The Trustpilot prompt: shown, opened or closed (see src/lib/review.ts). */
   action?: string;
+  /** A result: the way the last attempt went out (see traffic.ts). */
+  route?: string;
+  /** A result: bytes really fetched by each route, every attempt included. */
+  moved?: Record<string, number>;
+  /** A result: how long it took, from asking to a finished file. */
+  ms?: number;
+  /** A result: how many times the file was started. 1 is a clean run. */
+  tries?: number;
 };
 
 let dirReady = false;
@@ -57,118 +82,153 @@ function ensureDir() {
   dirReady = true;
 }
 
-async function trimIfLarge(): Promise<void> {
-  // Only stat the file every so often to avoid a syscall on every event.
-  if (appendsSinceCheck++ < 500) return;
-  appendsSinceCheck = 0;
+/** When the oldest event on file happened, from the first line alone. */
+async function firstEventAt(): Promise<number | null> {
+  const file = await fsp.open(EVENTS_FILE, "r");
+  try {
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(4096), 0, 4096, 0);
+    const line = buffer.toString("utf8", 0, bytesRead).split("\n")[0] ?? "";
+    const t = Number(/"t":\s*(\d+)/.exec(line)?.[1]);
+    return Number.isFinite(t) ? t : null;
+  } finally {
+    await file.close();
+  }
+}
+
+async function trimIfDue(now: number): Promise<void> {
   try {
     const { size } = await fsp.stat(EVENTS_FILE);
-    if (size < MAX_EVENTS_BYTES) return;
-    const raw = await fsp.readFile(EVENTS_FILE, "utf8");
-    const kept = raw.split("\n").filter(Boolean).slice(-KEEP_EVENTS);
-    await fsp.writeFile(EVENTS_FILE, kept.join("\n") + "\n", "utf8");
+    const first = await firstEventAt();
+    const tooOld = first !== null && first < now - KEEP_MS - TRIM_SLACK_MS;
+    const tooBig = size > MAX_EVENTS_BYTES;
+    if (!tooOld && !tooBig) return;
+    const lines = (await fsp.readFile(EVENTS_FILE, "utf8")).split("\n").filter(Boolean);
+    const cutoff = now - KEEP_MS;
+    let kept = lines.filter((line) => {
+      const t = Number(/"t":\s*(\d+)/.exec(line)?.[1]);
+      return Number.isFinite(t) && t >= cutoff;
+    });
+    if (tooBig) kept = kept.slice(-Math.ceil(lines.length / 2));
+    // Written beside it and moved into place, so a restart half way through
+    // leaves the old file whole rather than a new one cut short.
+    const next = `${EVENTS_FILE}.next`;
+    await fsp.writeFile(next, kept.length ? kept.join("\n") + "\n" : "", "utf8");
+    await fsp.rename(next, EVENTS_FILE);
   } catch {
     // best effort
   }
 }
 
-export async function logEvent(ev: Omit<AnalyticsEvent, "t">): Promise<void> {
-  try {
-    ensureDir();
-    const line = JSON.stringify({ t: Date.now(), ...ev }) + "\n";
-    await fsp.appendFile(EVENTS_FILE, line, "utf8");
-    await trimIfLarge();
-  } catch {
-    // Analytics must never break a user request.
-  }
+// One write at a time, in order. A trim reads the whole file and puts a new
+// one in its place, and an event appended in between went missing.
+let writes: Promise<void> = Promise.resolve();
+
+export function logEvent(ev: Omit<AnalyticsEvent, "t">): Promise<void> {
+  const line = JSON.stringify({ t: Date.now(), ...ev }) + "\n";
+  writes = writes.then(async () => {
+    try {
+      ensureDir();
+      await fsp.appendFile(EVENTS_FILE, line, "utf8");
+      // Only looked at every so often, to spare most events the extra reads.
+      if (appendsSinceCheck++ >= 500) {
+        appendsSinceCheck = 0;
+        await trimIfDue(Date.now());
+      }
+    } catch {
+      // Analytics must never break a user request.
+    }
+  });
+  return writes;
 }
 
-// Read at most the last `maxLines` events to keep memory bounded as the file
-// grows. Good enough for a dashboard; not a full analytics warehouse.
-async function readEvents(maxLines = 100_000): Promise<AnalyticsEvent[]> {
-  let raw: string;
-  try {
-    raw = await fsp.readFile(EVENTS_FILE, "utf8");
-  } catch {
-    return [];
-  }
-  const lines = raw.split("\n").filter(Boolean);
-  const slice = lines.slice(-maxLines);
-  const events: AnalyticsEvent[] = [];
-  for (const line of slice) {
+/** Tests only: trim now, as if the check had come round. */
+export function trimEvents(now: number): Promise<void> {
+  writes = writes.then(() => trimIfDue(now));
+  return writes;
+}
+
+// What has been read so far. The panel refreshes itself, and reading 5 MB of
+// JSON from the start took 150 ms of this one process each time, the same
+// process that serves visitors. Only what was added since is read now.
+type Loaded = {
+  ino: number;
+  offset: number;
+  /** The last bytes read, looked for again next time (see load). */
+  tail: Buffer;
+  events: AnalyticsEvent[];
+};
+let loaded: Loaded | null = null;
+let loading: Promise<Loaded> | null = null;
+let forgetTimer: ReturnType<typeof setTimeout> | null = null;
+// Long enough for somebody using the panel, short enough that the memory is
+// given back once they stop.
+const FORGET_AFTER_MS = 10 * 60 * 1000;
+
+function parseInto(events: AnalyticsEvent[], text: string): void {
+  for (const line of text.split("\n")) {
+    if (!line) continue;
     try {
-      events.push(JSON.parse(line));
+      const ev = JSON.parse(line) as AnalyticsEvent;
+      if (ev && Number.isFinite(ev.t)) events.push(ev);
     } catch {
       // skip a corrupt line rather than fail the whole read
     }
   }
-  return events;
 }
 
-/**
- * The periods the dashboard can show, in days. Each is a rolling window that
- * ends now, so "1 day" is the last 24 hours rather than today since midnight.
- */
-export const RANGE_DAYS = [1, 7, 28] as const;
+const fresh = (ino: number): Loaded => ({ ino, offset: 0, tail: Buffer.alloc(0), events: [] });
 
-export type RangeDays = (typeof RANGE_DAYS)[number];
-
-export const DEFAULT_RANGE: RangeDays = 7;
-
-/** Reads the dashboard's ?range=1d, 7d or 28d. Anything else is the default. */
-export function rangeFrom(value: unknown): RangeDays {
-  const raw = Array.isArray(value) ? value[0] : value;
-  const m = typeof raw === "string" ? /^(\d+)d$/.exec(raw) : null;
-  const days = m ? Number(m[1]) : NaN;
-  return (RANGE_DAYS as readonly number[]).includes(days) ? (days as RangeDays) : DEFAULT_RANGE;
+async function load(): Promise<Loaded> {
+  const file = await fsp.open(EVENTS_FILE, "r");
+  try {
+    const { size, ino } = await file.stat();
+    // A trim puts a different file there, and it is shorter: start again.
+    let from = loaded && loaded.ino === ino && size >= loaded.offset ? loaded : fresh(ino);
+    const read = async (at: number) => {
+      const { buffer, bytesRead } = await file.read(Buffer.alloc(size - at), 0, size - at, at);
+      return buffer.subarray(0, bytesRead);
+    };
+    let bytes = await read(from.offset - from.tail.length);
+    // A file put back from a copy keeps its place on the disk but not its
+    // contents, and reading on from the old position mixed the two.
+    if (!bytes.subarray(0, from.tail.length).equals(from.tail)) {
+      from = fresh(ino);
+      bytes = await read(0);
+    }
+    const added = bytes.subarray(from.tail.length);
+    // Up to the last whole line. One still being written is left for next time.
+    const whole = added.lastIndexOf(10) + 1;
+    if (whole > 0) {
+      parseInto(from.events, added.toString("utf8", 0, whole));
+      from.offset += whole;
+      // Copied, or it would keep everything read this time in memory.
+      from.tail = Buffer.from(added.subarray(Math.max(0, whole - 256), whole));
+    }
+    return from;
+  } finally {
+    await file.close();
+  }
 }
 
-const HOUR_MS = 60 * 60 * 1000;
-const DAY_MS = 24 * HOUR_MS;
-
-export type Stats = {
-  rangeDays: RangeDays;
-  /** Where the period starts, in ms. */
-  since: number;
-  /** The oldest event on file, so a period reaching back past it can say so. */
-  dataFrom: number | null;
-  pageviews: number;
-  lookups: number;
-  downloads: number;
-  /** The same counts for the period of the same length just before. */
-  previous: { pageviews: number; lookups: number; downloads: number };
-  conversionRate: number;
-  lookupSuccessRate: number;
-  downloadsByMode: { video: number; audio: number };
-  topSites: { site: string; count: number }[];
-  /**
-   * Downloads per platform, and how many of them cost metered proxy data.
-   * Lookups alone cannot answer this: a visitor who pastes a link and leaves
-   * costs nothing, and only the ones who press save do.
-   */
-  downloadSites: { site: string; count: number; proxied: number }[];
-  /**
-   * Failed lookups in the period, grouped by site, worst first, with the
-   * commonest reason.
-   *
-   * A period rather than everything on file: counted since July, YouTube led
-   * this panel with 846 relay failures, every one of them from before the
-   * WARP pool and none in the three days before it was read, while the
-   * problems actually happening sat further down.
-   */
-  lookupFailures: { host: string; count: number; topCode: string }[];
-  topPages: { path: string; count: number }[];
-  /**
-   * The Trustpilot prompt after a first download: how often it appeared, how
-   * often the review page was opened from it, and how often it was closed.
-   */
-  reviewPrompt: { shown: number; opened: number; closed: number };
-  /** The chart's bars, oldest first: one an hour for 1 day, one a day otherwise. */
-  series: { start: number; end: number; pageviews: number; downloads: number }[];
-  /** The latest events, whatever the period. */
-  recent: AnalyticsEvent[];
-  generatedAt: number;
-};
+/** The latest events on file, oldest first. */
+export async function readEvents(maxLines = 1_000_000): Promise<AnalyticsEvent[]> {
+  try {
+    loading ??= load().finally(() => {
+      loading = null;
+    });
+    loaded = await loading;
+  } catch {
+    loaded = null;
+    return [];
+  }
+  if (forgetTimer) clearTimeout(forgetTimer);
+  forgetTimer = setTimeout(() => {
+    loaded = null;
+  }, FORGET_AFTER_MS);
+  forgetTimer.unref?.();
+  // A copy, so nobody can change what the next reader gets.
+  return loaded.events.slice(-maxLines);
+}
 
 export type Backlink = {
   domain: string;
@@ -202,129 +262,4 @@ export async function getBacklinks(): Promise<Backlink[]> {
     }
   }
   return [...map.values()].sort((a, b) => b.lastSeen - a.lastSeen).slice(0, 50);
-}
-
-export async function getStats(rangeDays: RangeDays = DEFAULT_RANGE): Promise<Stats> {
-  const events = await readEvents();
-  const now = Date.now();
-  const since = now - rangeDays * DAY_MS;
-  const previousSince = since - rangeDays * DAY_MS;
-
-  let pageviews = 0;
-  let lookups = 0;
-  let downloads = 0;
-  let lookupOk = 0;
-  const previous = { pageviews: 0, lookups: 0, downloads: 0 };
-  let dataFrom: number | null = null;
-  const modeCounts = { video: 0, audio: 0 };
-  const siteCounts = new Map<string, number>();
-  const dlSites = new Map<string, { site: string; count: number; proxied: number }>();
-  const failHosts = new Map<string, { host: string; count: number; codes: Map<string, number> }>();
-  const pageCounts = new Map<string, number>();
-  const reviewPrompt = { shown: 0, opened: 0, closed: 0 };
-
-  // Every bar exists even when nothing happened in it, so the chart always has
-  // a full axis: 24 hours for a day, a bar per day otherwise.
-  const bucketMs = rangeDays === 1 ? HOUR_MS : DAY_MS;
-  const series = Array.from({ length: Math.round((now - since) / bucketMs) }, (_, i) => ({
-    start: since + i * bucketMs,
-    end: since + (i + 1) * bucketMs,
-    pageviews: 0,
-    downloads: 0,
-  }));
-
-  for (const ev of events) {
-    if (!Number.isFinite(ev.t)) continue;
-    if (dataFrom === null || ev.t < dataFrom) dataFrom = ev.t;
-    if (ev.t < since) {
-      if (ev.t >= previousSince) {
-        if (ev.type === "pageview") previous.pageviews++;
-        else if (ev.type === "lookup") previous.lookups++;
-        else if (ev.type === "download") previous.downloads++;
-      }
-      continue;
-    }
-    // An event stamped a moment after "now" (a clock step) lands in the last bar.
-    const bucket = series[Math.min(series.length - 1, Math.floor((ev.t - since) / bucketMs))];
-    if (ev.type === "pageview") {
-      pageviews++;
-      if (bucket) bucket.pageviews++;
-      if (ev.path) pageCounts.set(ev.path, (pageCounts.get(ev.path) ?? 0) + 1);
-    } else if (ev.type === "review") {
-      if (ev.action === "shown" || ev.action === "opened" || ev.action === "closed") {
-        reviewPrompt[ev.action]++;
-      }
-    } else if (ev.type === "lookup") {
-      lookups++;
-      if (ev.ok) lookupOk++;
-      else if (ev.host) {
-        const key = ev.host.toLowerCase();
-        const row = failHosts.get(key) ?? { host: key, count: 0, codes: new Map() };
-        row.count++;
-        const c = ev.code || "UNKNOWN";
-        row.codes.set(c, (row.codes.get(c) ?? 0) + 1);
-        failHosts.set(key, row);
-      }
-      if (ev.site) {
-        const key = ev.site.toLowerCase();
-        siteCounts.set(key, (siteCounts.get(key) ?? 0) + 1);
-      }
-    } else if (ev.type === "download") {
-      downloads++;
-      if (ev.mode === "audio") modeCounts.audio++;
-      else modeCounts.video++;
-      if (bucket) bucket.downloads++;
-      if (ev.site) {
-        const key = ev.site.toLowerCase();
-        const row = dlSites.get(key) ?? { site: ev.site, count: 0, proxied: 0 };
-        row.count++;
-        if (ev.proxied) row.proxied++;
-        dlSites.set(key, row);
-      }
-    }
-  }
-
-  const topSites = [...siteCounts.entries()]
-    .map(([site, count]) => ({ site, count }))
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 8);
-
-  const downloadSites = [...dlSites.values()].sort((a, b) => b.count - a.count);
-
-  const lookupFailures = [...failHosts.values()]
-    .map((r) => ({
-      host: r.host,
-      count: r.count,
-      topCode: [...r.codes.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "UNKNOWN",
-    }))
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 10);
-
-  const topPages = [...pageCounts.entries()]
-    .map(([path, count]) => ({ path, count }))
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 8);
-
-  const recent = events.slice(-25).reverse();
-
-  return {
-    rangeDays,
-    since,
-    dataFrom,
-    pageviews,
-    lookups,
-    downloads,
-    previous,
-    conversionRate: lookups ? downloads / lookups : 0,
-    lookupSuccessRate: lookups ? lookupOk / lookups : 0,
-    downloadsByMode: modeCounts,
-    topSites,
-    downloadSites,
-    lookupFailures,
-    topPages,
-    reviewPrompt,
-    series,
-    recent,
-    generatedAt: now,
-  };
 }

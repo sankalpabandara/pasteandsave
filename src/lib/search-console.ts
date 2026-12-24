@@ -23,7 +23,12 @@ export type GscSummary = {
   totalClicks: number;
   totalImpressions: number;
   avgPosition: number;
+  /** The same figures for the 28 days before. */
+  before: { clicks: number; impressions: number; position: number };
   topQueries: GscQuery[];
+  /** Seen often but just off the first page, so the nearest to gaining clicks. */
+  nearly: GscQuery[];
+  topPages: { path: string; clicks: number; impressions: number; position: number }[];
 };
 
 export type GscResult =
@@ -58,8 +63,8 @@ export async function getSearchConsoleSummary(): Promise<GscResult> {
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
     };
-    // GSC data lags ~2 days, so end the range yesterday.
-    const startDate = dateStr(28);
+    // Google's figures run two days behind, so the 28 days end there.
+    const startDate = dateStr(29);
     const endDate = dateStr(2);
 
     async function run(body: object): Promise<{ rows?: GscRow[] }> {
@@ -67,18 +72,23 @@ export async function getSearchConsoleSummary(): Promise<GscResult> {
         method: "POST",
         headers,
         body: JSON.stringify(body),
+        // A slow answer must not hold the page up.
+        signal: AbortSignal.timeout(8_000),
       });
       if (!res.ok) throw new Error(`Search Console returned ${res.status}`);
       return res.json();
     }
 
-    const [totals, byQuery] = await Promise.all([
+    const [totals, earlier, byQuery, byPage] = await Promise.all([
       run({ startDate, endDate }),
-      run({ startDate, endDate, dimensions: ["query"], rowLimit: 20 }),
+      run({ startDate: dateStr(57), endDate: dateStr(30) }),
+      run({ startDate, endDate, dimensions: ["query"], rowLimit: 1000 }),
+      run({ startDate, endDate, dimensions: ["page"], rowLimit: 10 }),
     ]);
 
     const t = totals.rows?.[0];
-    const topQueries: GscQuery[] = (byQuery.rows ?? []).map((r) => ({
+    const b = earlier.rows?.[0];
+    const queries: GscQuery[] = (byQuery.rows ?? []).map((r) => ({
       query: r.keys?.[0] ?? "",
       clicks: r.clicks ?? 0,
       impressions: r.impressions ?? 0,
@@ -92,7 +102,18 @@ export async function getSearchConsoleSummary(): Promise<GscResult> {
         totalClicks: t?.clicks ?? 0,
         totalImpressions: t?.impressions ?? 0,
         avgPosition: t?.position ?? 0,
-        topQueries,
+        before: { clicks: b?.clicks ?? 0, impressions: b?.impressions ?? 0, position: b?.position ?? 0 },
+        topQueries: queries.slice(0, 20),
+        nearly: queries
+          .filter((q) => q.position >= 8 && q.position <= 20 && q.impressions >= 10)
+          .sort((x, y) => y.impressions - x.impressions)
+          .slice(0, 12),
+        topPages: (byPage.rows ?? []).map((r) => ({
+          path: (r.keys?.[0] ?? "").replace(/^https?:\/\/[^/]+/, "") || "/",
+          clicks: r.clicks ?? 0,
+          impressions: r.impressions ?? 0,
+          position: r.position ?? 0,
+        })),
       },
     };
   } catch (err) {

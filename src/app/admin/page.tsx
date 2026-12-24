@@ -1,645 +1,448 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { requireAdmin } from "@/lib/admin-guard";
-import { RANGE_DAYS, getStats, rangeFrom, type RangeDays } from "@/lib/analytics";
+import { Suspense } from "react";
+import { alertsFor } from "@/lib/admin-alerts";
+import { connectionBytesSince, movedBytes, platformOf, type AdminStats } from "@/lib/admin-stats";
+import type { AnalyticsEvent } from "@/lib/analytics";
+import { agoLabel, clockTime, dayLabel, hourLabel, weekdayLabel, whenLabel, type RangeDays } from "@/lib/day-range";
+import { isOurs, reasonOf } from "@/lib/failure-reasons";
 import { getGaSummary } from "@/lib/ga-data";
 import { serviceAccountError } from "@/lib/google-auth";
-import { proxyUsageToday } from "@/lib/proxy-budget";
-import { routingReport } from "@/lib/proxy-routing";
-import AdminBar from "./AdminBar";
-import AdsEditor from "@/components/admin/AdsEditor";
+import { PROXY_DAILY_MB, budgetDayStart } from "@/lib/proxy-budget";
+import { poolReport } from "@/lib/proxy-pool";
+import { remember } from "@/lib/remember";
+import { readLatest } from "@/lib/seo-history";
+import { serverStatus, type ServerStatus } from "@/lib/server-status";
+import { readBotStatus } from "@/lib/sticker-codes";
+import AdminShell from "./AdminShell";
+import TrendChart from "./TrendChart";
+import { ROUTE_NAMES, duration, num, pct, plural, size } from "./format";
+import { openDatedPage } from "./load";
+import { Bar, Empty, Facts, Figures, Panel, State, change } from "./ui";
 
 export const metadata: Metadata = {
-  title: "Admin dashboard",
+  title: "Admin overview",
   robots: { index: false, follow: false },
 };
 
 // Always render fresh; never cache the dashboard.
 export const dynamic = "force-dynamic";
 
-function pct(n: number): string {
-  return `${Math.round(n * 100)}%`;
-}
+type Props = { searchParams: Promise<{ [key: string]: string | string[] | undefined }> };
 
-/** "last 24 hours" or "last 7 days", for headings and empty states. */
-function periodLabel(days: RangeDays): string {
-  return days === 1 ? "last 24 hours" : `last ${days} days`;
-}
+export default async function OverviewPage({ searchParams }: Props) {
+  const { now, tz, range, events, stats } = await openDatedPage(searchParams);
+  const [server, seo] = await Promise.all([serverStatus(), readLatest()]);
+  const alerts = alertsFor({
+    now,
+    events,
+    isOurs,
+    platformOf,
+    pool: poolReport(now),
+    server,
+    cap: PROXY_DAILY_MB
+      ? { capMb: PROXY_DAILY_MB, usedMb: connectionBytesSince(events, budgetDayStart(now)) / 1024 / 1024 }
+      : null,
+    // The bot runs beside the site on the server, never on Windows.
+    stickerBot: process.platform === "win32" ? null : readBotStatus() !== null,
+    seo: seo ? { errors: seo.errors, at: seo.generatedAt } : null,
+  });
 
-/** How a count moved against the period of the same length before it. */
-function changeNote(now: number, before: number, days: RangeDays): string {
-  const prior = days === 1 ? "the day before" : `the ${days} days before`;
-  if (before === 0) return now === 0 ? `none in ${prior} either` : `none in ${prior}`;
-  const change = Math.round(((now - before) / before) * 100);
-  if (change === 0) return `same as ${prior}`;
-  return `${change > 0 ? "up" : "down"} ${Math.abs(change)}% on ${prior}`;
-}
-
-/** A chart bar's caption: the hour (UTC) for a day, the date otherwise. */
-function barLabel(start: number, end: number, days: RangeDays): string {
-  return days === 1
-    ? new Date(start).toISOString().slice(11, 13)
-    : new Date(end - 1).toISOString().slice(5, 10);
-}
-
-/**
- * The period switch. Plain links, so the choice lives in the address
- * (/admin?range=28d) and survives Refresh, a reload, or a bookmark.
- */
-function RangeSwitch({ current }: { current: RangeDays }) {
-  return (
-    <nav
-      aria-label="Period"
-      className="glass glass-hairline inline-flex rounded-xl p-1"
-    >
-      {RANGE_DAYS.map((d) => (
-        <Link
-          key={d}
-          href={`/admin?range=${d}d`}
-          scroll={false}
-          aria-current={d === current ? "page" : undefined}
-          className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${
-            d === current
-              ? "bg-violet-600 text-white"
-              : "text-neutral-600 hover:bg-black/5 dark:text-neutral-300 dark:hover:bg-white/10"
-          }`}
-        >
-          {d === 1 ? "1 day" : `${d} days`}
-        </Link>
-      ))}
-    </nav>
-  );
-}
-
-function StatCard({
-  label,
-  value,
-  sub,
-}: {
-  label: string;
-  value: string | number;
-  sub?: string;
-}) {
-  return (
-    <div className="glass glass-hairline rounded-2xl p-5">
-      <p className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
-        {label}
-      </p>
-      <p className="mt-1 text-2xl font-bold text-neutral-900 dark:text-white">
-        {value}
-      </p>
-      {sub && (
-        <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
-          {sub}
-        </p>
-      )}
-    </div>
-  );
-}
-
-export default async function AdminDashboard({
-  searchParams,
-}: {
-  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
-}) {
-  await requireAdmin();
-  const range = rangeFrom((await searchParams).range);
-  const period = periodLabel(range);
-  const stats = await getStats(range);
-  const gaId = process.env.NEXT_PUBLIC_GA_ID;
-  const ga = await getGaSummary(range);
-  const proxyOn = !!process.env.YTDLP_PROXY;
-  const proxy = proxyOn ? await proxyUsageToday() : null;
-  // What the server has actually learned about reaching each site. This is the
-  // number to watch before cancelling the proxy: a site sitting at "direct"
-  // is costing nothing today, whatever the host list says.
-  const routing = Object.entries(routingReport()).sort((a, b) => a[0].localeCompare(b[0]));
-
-  const maxBar = Math.max(
-    1,
-    ...stats.series.map((d) => Math.max(d.pageviews, d.downloads)),
-  );
-  // Captions under every bar crowd a phone screen at 24 or 28 bars.
-  const labelEvery = range === 1 ? 6 : range === 28 ? 7 : 1;
+  const comparable = stats.dataFrom !== null && stats.dataFrom <= stats.period.previous.start;
+  const { now: n, before: b } = stats;
+  const ended = n.finished + n.failed;
 
   return (
-    // w-full matters: the body is a flex column, where a centred <main> sizes
-    // itself to its widest content (the 640px ads table) rather than the
-    // screen, which zoomed the whole dashboard out on a phone.
-    <main className="mx-auto w-full max-w-5xl px-4 py-8">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-neutral-900 dark:text-white">
-            Dashboard
-          </h1>
-          <div className="flex gap-3 text-sm">
-            <Link
-              href="/admin/seo"
-              className="text-violet-600 hover:underline dark:text-violet-400"
-            >
-              SEO audit
-            </Link>
-            <Link
-              href="/"
-              className="text-violet-600 hover:underline dark:text-violet-400"
-            >
-              View site
-            </Link>
-          </div>
-        </div>
-        <AdminBar generatedAt={stats.generatedAt} />
-      </div>
-
-      <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <RangeSwitch current={range} />
-        <p className="text-xs text-neutral-500 dark:text-neutral-400">
-          Figures below cover the {period}, apart from the routing, proxy and
-          recent activity panels, which are always live.
-          {stats.dataFrom !== null && stats.dataFrom > stats.since && (
-            <>
-              {" "}
-              Records start on {new Date(stats.dataFrom).toISOString().slice(0, 10)}, so
-              this period is not complete.
-            </>
-          )}
-        </p>
-      </div>
-
-      <div className="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatCard
-          label="Pageviews"
-          value={stats.pageviews.toLocaleString()}
-          sub={changeNote(stats.pageviews, stats.previous.pageviews, range)}
-        />
-        <StatCard
-          label="Downloads"
-          value={stats.downloads.toLocaleString()}
-          sub={changeNote(stats.downloads, stats.previous.downloads, range)}
-        />
-        <StatCard
-          label="Link lookups"
-          value={stats.lookups.toLocaleString()}
-          sub={`${pct(stats.lookupSuccessRate)} succeeded, ${changeNote(stats.lookups, stats.previous.lookups, range)}`}
-        />
-        <StatCard
-          label="Lookup → download"
-          value={pct(stats.conversionRate)}
-          sub="conversion rate"
-        />
-      </div>
-
-      <section className="glass glass-hairline mt-4 rounded-2xl p-5">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="font-display text-sm font-semibold text-neutral-900 dark:text-white">
-            How each site is being reached
-          </h2>
-          <span className="text-xs text-neutral-500 dark:text-neutral-400">
-            {proxyOn ? "proxy configured" : "no proxy configured"}
-          </span>
-        </div>
-        {routing.length === 0 ? (
-          <p className="mt-2 text-sm text-neutral-500 dark:text-neutral-400">
-            Nothing learned yet. These verdicts are held in memory, so they start
-            empty after a restart and fill in as links are looked up.
-          </p>
+    <AdminShell page="overview" title="Overview" now={now} tz={tz} range={range}>
+      <section aria-labelledby="attention" className="mt-6">
+        <h2 id="attention" className="text-[0.9375rem] font-semibold">
+          Needs attention
+        </h2>
+        {alerts.length === 0 ? (
+          <p className="mt-2 text-[var(--a-soft)]">Nothing right now.</p>
         ) : (
-          <ul className="mt-3 space-y-2">
-            {routing.map(([host, v]) => (
-              <li key={host} className="flex items-center justify-between text-sm">
-                <span className="text-neutral-700 dark:text-neutral-300">{host}</span>
-                <span className="flex items-center gap-2">
-                  <span
-                    className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
-                      v.direct
-                        ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
-                        : "bg-amber-500/15 text-amber-700 dark:text-amber-400"
-                    }`}
-                  >
-                    {v.direct ? "direct, free" : proxyOn ? "via paid proxy" : "unavailable"}
-                  </span>
-                  <span className="text-xs text-neutral-500 dark:text-neutral-400">
-                    {v.ageMinutes < 60
-                      ? `${v.ageMinutes}m ago`
-                      : `${Math.round(v.ageMinutes / 60)}h ago`}
-                  </span>
-                </span>
+          <ul className="a-panel mt-2 divide-y divide-[var(--a-line)]">
+            {alerts.map((a) => (
+              <li key={a.title} className="px-4 py-3">
+                <p className="font-semibold">
+                  <State kind={a.level}>{a.title}</State>
+                </p>
+                <p className="mt-0.5 pl-[1.125rem] text-[var(--a-soft)]">
+                  {a.text}{" "}
+                  {a.href && (
+                    <Link href={a.href} prefetch={false} className="a-link whitespace-nowrap">
+                      {a.link}
+                    </Link>
+                  )}
+                </p>
               </li>
             ))}
           </ul>
         )}
-        <p className="mt-3 text-xs text-neutral-500 dark:text-neutral-400">
-          Checked again after 6 hours when a site answers directly, 12 hours after
-          a refusal. If every row here says direct, the proxy is being paid for
-          and not used.
-        </p>
       </section>
 
-      {proxy && (
-        <section className="glass glass-hairline mt-4 rounded-2xl p-5">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="font-display text-sm font-semibold text-neutral-900 dark:text-white">
-              Proxy usage today (YouTube)
-            </h2>
-            <span
-              className={`text-xs font-medium ${
-                proxy.capMb > 0 && proxy.usedMb >= proxy.capMb
-                  ? "text-red-600 dark:text-red-400"
-                  : "text-neutral-500 dark:text-neutral-400"
-              }`}
-            >
-              {proxy.capMb === 0
-                ? "no daily cap"
-                : proxy.usedMb >= proxy.capMb
-                  ? "daily cap reached"
-                  : "within budget"}
-            </span>
-          </div>
-          <p className="mt-2 text-sm text-neutral-700 dark:text-neutral-300">
-            {proxy.downloads.toLocaleString()} proxied download
-            {proxy.downloads === 1 ? "" : "s"} · ~{proxy.usedMb} MB used
-            {proxy.capMb > 0 ? ` of ${proxy.capMb} MB` : ""}
-          </p>
-          {proxy.capMb > 0 && (
-            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
-              <div
-                className={`h-full rounded-full ${
-                  proxy.usedMb >= proxy.capMb ? "bg-red-500" : "bg-violet-600"
-                }`}
-                style={{ width: `${Math.min(100, Math.round((proxy.usedMb / proxy.capMb) * 100))}%` }}
-              />
-            </div>
-          )}
-          <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
-            Only YouTube (and other blocked sites) use the paid proxy. Estimated
-            from download sizes. Adjust the ceiling with YTDLP_PROXY_DAILY_MB.
-          </p>
-        </section>
-      )}
+      <div className="mt-6">
+        <Figures
+          items={[
+            { label: "Visits", value: num(n.pageviews), note: change(n.pageviews, b.pageviews, range, comparable) },
+            { label: "Links checked", value: num(n.lookups), note: change(n.lookups, b.lookups, range, comparable) },
+            {
+              label: "Links that worked",
+              value: pct(n.lookupsOk, n.lookups, "0%"),
+              note:
+                comparable && b.lookups > 0
+                  ? `${pct(b.lookupsOk, b.lookups)} ${range === 1 ? "yesterday by this time" : `in the ${range} days before`}`
+                  : `${num(n.lookupsOk)} of ${num(n.lookups)}`,
+            },
+            { label: "Downloads started", value: num(n.started), note: change(n.started, b.started, range, comparable) },
+            {
+              label: "Downloads finished",
+              value: ended > 0 ? pct(n.finished, ended) : "Not yet known",
+              note: ended > 0 ? `${num(n.finished)} of ${num(ended)}, ${size(n.bytes)} moved` : "counted from the next download on",
+            },
+          ]}
+        />
+        <DataNotes stats={stats} tz={tz} now={now} />
+      </div>
 
-      <section className="mt-6 glass glass-hairline rounded-2xl p-5">
-        <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
-          {range === 1 ? "Last 24 hours, by hour (UTC)" : `Last ${range} days, by day`}
-        </h2>
-        <div
-          className={`mt-4 flex items-end ${range === 7 ? "gap-1.5" : "gap-0.5 sm:gap-1"}`}
-          style={{ height: 140 }}
+      <Panel title={range === 1 ? "Today by the hour" : "Day by day"} className="mt-6">
+        <TrendChart
+          points={stats.buckets.map((p) => ({
+            label: range === 1 ? hourLabel(p.start, tz) : dayLabel(p.start, tz),
+            title:
+              (range === 1 ? `${hourLabel(p.start, tz)} to ${hourLabel(p.end, tz)}` : weekdayLabel(p.start, tz)) +
+              (p.start <= now && p.end > now ? ", so far" : ""),
+            visits: p.pageviews,
+            downloads: p.started,
+            ahead: p.start > now,
+          }))}
+        />
+      </Panel>
+
+      <Platforms stats={stats} />
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <Panel title="Where visits come from">
+          {n.pageviews === 0 ? (
+            <Empty>No visits in this period yet.</Empty>
+          ) : (
+            <table className="a-table">
+              <thead>
+                <tr>
+                  <th>Source</th>
+                  <th className="a-num">Visits</th>
+                  <th className="a-num">Share</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stats.sources
+                  .filter((s) => s.count > 0)
+                  .map((s) => (
+                    <tr key={s.kind}>
+                      <td data-wrap>
+                        {s.kind}
+                        {s.top.length > 0 && (
+                          <span className="block text-[0.8125rem] text-[var(--a-muted)]">
+                            {s.top.map((t) => `${t.host} ${num(t.count)}`).join(", ")}
+                          </span>
+                        )}
+                      </td>
+                      <td className="a-num">{num(s.count)}</td>
+                      <td className="a-num">{pct(s.count, n.pageviews)}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          )}
+        </Panel>
+        <Panel title="Most visited pages">
+          {stats.pages.length === 0 ? (
+            <Empty>No visits in this period yet.</Empty>
+          ) : (
+            <table className="a-table">
+              <thead>
+                <tr>
+                  <th>Page</th>
+                  <th className="a-num">Visits</th>
+                  <th className="a-num">Before</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stats.pages.slice(0, 10).map((p) => (
+                  <tr key={p.path}>
+                    <td data-wrap>{p.path}</td>
+                    <td className="a-num">{num(p.count)}</td>
+                    <td className="a-num text-[var(--a-muted)]">{comparable ? num(p.before) : ""}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Panel>
+      </div>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <Suspense
+          key={range}
+          fallback={
+            <Panel title="Google Analytics">
+              <Empty>Asking Google.</Empty>
+            </Panel>
+          }
         >
-          {stats.series.map((d, i) => (
-            <div
-              key={d.start}
-              className="group flex min-w-0 flex-1 flex-col items-center justify-end gap-1"
-              title={`${new Date(d.start).toISOString().slice(0, 16).replace("T", " ")} to ${new Date(d.end).toISOString().slice(0, 16).replace("T", " ")} UTC: ${d.pageviews} views, ${d.downloads} downloads`}
-            >
-              <div className="flex w-full items-end justify-center gap-px" style={{ height: 110 }}>
-                <div
-                  className="w-1/2 rounded-t bg-violet-200 dark:bg-violet-900/60"
-                  style={{ height: `${(d.pageviews / maxBar) * 100}%` }}
-                />
-                <div
-                  className="w-1/2 rounded-t bg-violet-600"
-                  style={{ height: `${(d.downloads / maxBar) * 100}%` }}
-                />
-              </div>
-              <span className="h-3 text-[9px] leading-3 text-neutral-400">
-                {(stats.series.length - 1 - i) % labelEvery === 0
-                  ? barLabel(d.start, d.end, range)
-                  : ""}
-              </span>
-            </div>
-          ))}
-        </div>
-        <div className="mt-3 flex gap-4 text-xs text-neutral-500 dark:text-neutral-400">
-          <span className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm bg-violet-200 dark:bg-violet-900/60" />
-            Pageviews
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm bg-violet-600" />
-            Downloads
-          </span>
-        </div>
-      </section>
+          <GoogleAnalytics range={range} now={now} />
+        </Suspense>
+        <Server server={server} tz={tz} now={now} />
+      </div>
 
-      <div className="mt-6 grid gap-4 lg:grid-cols-2">
-        <section className="glass glass-hairline rounded-2xl p-5">
-          <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
-            Top sites looked up
-          </h2>
-          {stats.topSites.length === 0 ? (
-            <p className="mt-3 text-sm text-neutral-500 dark:text-neutral-400">
-              No lookups recorded yet.
-            </p>
-          ) : (
-            <ul className="mt-3 space-y-2">
-              {stats.topSites.map((s) => (
-                <li key={s.site} className="flex items-center justify-between text-sm">
-                  <span className="text-neutral-700 dark:text-neutral-300">{s.site}</span>
-                  <span className="font-medium text-neutral-900 dark:text-white">
-                    {s.count.toLocaleString()}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-          <div className="mt-4 flex gap-4 border-t border-black/5 pt-3 text-xs text-neutral-500 dark:border-white/10 dark:text-neutral-400">
-            <span>Video: {stats.downloadsByMode.video.toLocaleString()}</span>
-            <span>Audio (MP3): {stats.downloadsByMode.audio.toLocaleString()}</span>
-          </div>
-        </section>
+      <Recent events={stats.recent} tz={tz} now={now} />
 
-        {/*
-          What is failing, and where. Successes were always attributed and
-          failures never were, so a whole platform could break and show up only
-          as a slightly worse success rate.
-        */}
-        <section className="glass glass-hairline rounded-2xl p-5">
-          <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
-            Failing links by site, {period}
-          </h2>
-          {stats.lookupFailures.length === 0 ? (
-            <p className="mt-3 text-sm text-neutral-500 dark:text-neutral-400">
-              Nothing has failed in the {period}.
-            </p>
-          ) : (
-            <ul className="mt-3 space-y-2">
-              {stats.lookupFailures.map((f) => (
-                <li key={f.host} className="flex items-center justify-between text-sm">
-                  <span className="text-neutral-700 dark:text-neutral-300">
-                    {f.host}
-                    <span className="ml-2 rounded bg-neutral-500/15 px-1.5 py-0.5 text-[11px] font-medium text-neutral-600 dark:text-neutral-300">
-                      {f.topCode}
-                    </span>
-                  </span>
-                  <span className="font-medium text-neutral-900 dark:text-white">
-                    {f.count.toLocaleString()}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="mt-3 text-xs text-neutral-500 dark:text-neutral-400">
-            UNSUPPORTED_SITE on a site you support usually means a URL shape
-            changed, not that visitors are pasting rubbish. AGE_CHECK_REGION
-            means the site holds videos back from visitors in the server&apos;s
-            country (France) until they prove their age; only an exit in another
-            country changes that.
-          </p>
-        </section>
-
-        {/*
-          Downloads, not lookups, and the share of them that could cost metered
-          proxy data. This is the panel to read before deciding whether a
-          platform is worth paying to support.
-        */}
-        <section className="glass glass-hairline rounded-2xl p-5">
-          <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
-            Downloads by platform
-          </h2>
-          {stats.downloadSites.length === 0 ? (
-            <p className="mt-3 text-sm text-neutral-500 dark:text-neutral-400">
-              No downloads recorded yet. Platform is recorded from the lookup that
-              preceded the download, so older events are unlabelled.
-            </p>
-          ) : (
-            <ul className="mt-3 space-y-2">
-              {stats.downloadSites.map((s) => {
-                const share = stats.downloads
-                  ? Math.round((s.count / stats.downloads) * 100)
-                  : 0;
-                return (
-                  <li key={s.site} className="flex items-center justify-between text-sm">
-                    <span className="text-neutral-700 dark:text-neutral-300">
-                      {s.site}
-                      {s.proxied > 0 ? (
-                        <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-400">
-                          {s.proxied.toLocaleString()} metered
-                        </span>
-                      ) : null}
-                    </span>
-                    <span className="font-medium text-neutral-900 dark:text-white">
-                      {s.count.toLocaleString()}
-                      <span className="ml-1.5 text-xs font-normal text-neutral-500 dark:text-neutral-400">
-                        {share}%
-                      </span>
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-
-        {/*
-          The Trustpilot prompt after a browser's first download, and its next
-          one if closed. Opened is the review page being opened from it, not a
-          review written: whether one was written only shows on Trustpilot.
-        */}
-        <section className="glass glass-hairline rounded-2xl p-5">
-          <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
-            Trustpilot prompt
-          </h2>
-          <ul className="mt-3 space-y-2">
-            {(
-              [
-                ["Shown", stats.reviewPrompt.shown],
-                ["Review page opened", stats.reviewPrompt.opened],
-                ["Closed", stats.reviewPrompt.closed],
-              ] as const
-            ).map(([label, n]) => (
-              <li key={label} className="flex items-center justify-between text-sm">
-                <span className="text-neutral-700 dark:text-neutral-300">{label}</span>
-                <span className="font-medium text-neutral-900 dark:text-white">
-                  {n.toLocaleString()}
-                </span>
-              </li>
-            ))}
-          </ul>
-          <a
-            href="https://www.trustpilot.com/review/pasteandsave.com"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-3 inline-block text-xs font-medium text-violet-700 hover:underline dark:text-violet-300"
-          >
-            See the reviews on Trustpilot
+      <Panel
+        title="Trustpilot prompt"
+        note="Shown after a visitor's first download. Opened means the review page was opened, not that a review was written."
+        aside={
+          <a href="https://www.trustpilot.com/review/pasteandsave.com" target="_blank" rel="noopener noreferrer" className="a-link">
+            Read the reviews
           </a>
-        </section>
+        }
+        className="mt-6"
+      >
+        <Facts
+          items={[
+            ["Shown", num(stats.review.shown)],
+            ["Review page opened", num(stats.review.opened)],
+            ["Closed", num(stats.review.closed)],
+          ]}
+        />
+      </Panel>
 
-        <section className="glass glass-hairline rounded-2xl p-5">
-          <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
-            Top pages
-          </h2>
-          {stats.topPages.length === 0 ? (
-            <p className="mt-3 text-sm text-neutral-500 dark:text-neutral-400">
-              No pageviews recorded yet.
-            </p>
-          ) : (
-            <ul className="mt-3 space-y-2">
-              {stats.topPages.map((p) => (
-                <li key={p.path} className="flex items-center justify-between gap-3 text-sm">
-                  <span className="truncate text-neutral-700 dark:text-neutral-300">
-                    {p.path}
-                  </span>
-                  <span className="font-medium text-neutral-900 dark:text-white">
-                    {p.count.toLocaleString()}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
-
-      <section className="mt-6 glass glass-hairline rounded-2xl p-5">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
-            Google Analytics
-          </h2>
-          {/* GA counts whole days in the property's time zone (see gaDateRange). */}
-          <span className="text-xs text-neutral-400">
-            {range === 1 ? "today so far" : `last ${range} days, including today`}
-          </span>
-        </div>
-
-        {ga.status === "ok" ? (
-          <>
-            <div className="mt-3 grid grid-cols-3 gap-4">
-              <div>
-                <p className="text-xl font-bold text-neutral-900 dark:text-white">
-                  {ga.data.activeUsers.toLocaleString()}
-                </p>
-                <p className="text-xs text-neutral-500 dark:text-neutral-400">Users</p>
-              </div>
-              <div>
-                <p className="text-xl font-bold text-neutral-900 dark:text-white">
-                  {ga.data.pageViews.toLocaleString()}
-                </p>
-                <p className="text-xs text-neutral-500 dark:text-neutral-400">Pageviews</p>
-              </div>
-              <div>
-                <p className="text-xl font-bold text-neutral-900 dark:text-white">
-                  {ga.data.sessions.toLocaleString()}
-                </p>
-                <p className="text-xs text-neutral-500 dark:text-neutral-400">Sessions</p>
-              </div>
-            </div>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <div>
-                <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-                  Top countries
-                </p>
-                <ul className="mt-1 space-y-1 text-sm">
-                  {ga.data.topCountries.map((c) => (
-                    <li key={c.name} className="flex justify-between">
-                      <span className="text-neutral-700 dark:text-neutral-300">{c.name}</span>
-                      <span className="text-neutral-500 dark:text-neutral-400">
-                        {c.users.toLocaleString()}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div>
-                <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-                  Top pages (GA)
-                </p>
-                <ul className="mt-1 space-y-1 text-sm">
-                  {ga.data.topPages.map((p) => (
-                    <li key={p.path} className="flex justify-between gap-3">
-                      <span className="truncate text-neutral-700 dark:text-neutral-300">
-                        {p.path}
-                      </span>
-                      <span className="shrink-0 text-neutral-500 dark:text-neutral-400">
-                        {p.views.toLocaleString()}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          </>
-        ) : ga.status === "error" ? (
-          <p className="mt-2 text-sm text-amber-600 dark:text-amber-400">
-            Couldn&apos;t load GA data: {ga.message}. Check GA4_PROPERTY_ID and
-            that the service account has Viewer access to the property.
-          </p>
-        ) : (
-          <div className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
-            <p>
-              {gaId
-                ? "Client tracking is on. To show numbers here, connect the GA Data API:"
-                : "Not connected. To pull GA numbers into this dashboard:"}
-            </p>
-            {/* The specific reason, not just the generic steps. "Not
-                configured" covers a missing variable, an unreadable file and a
-                key of the wrong type, and guessing which is a slow way to
-                spend an evening. */}
-            {serviceAccountError() && (
-              <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
-                {serviceAccountError()}
-              </p>
-            )}
-            <ol className="mt-2 list-decimal space-y-2 pl-5 text-neutral-500 dark:text-neutral-400">
-              <li>
-                At console.cloud.google.com, create a project, enable the{" "}
-                <span className="font-mono">Google Analytics Data API</span>, then
-                create a service account and download its JSON key.
-              </li>
-              <li>
-                In GA4 → Admin → Property access management, add the service
-                account email (it ends in{" "}
-                <span className="font-mono">.iam.gserviceaccount.com</span>) as a
-                Viewer.
-              </li>
-              <li>
-                Save the key on the server as{" "}
-                <span className="font-mono">/opt/pasteandsave/ga-key.json</span>.
-                Nothing else needs setting: the site finds the file there and
-                uses property 547077098. The key is a credential, so keep it in
-                that file rather than pasting it into a web form.
-              </li>
-            </ol>
-            <p className="mt-2 text-xs text-neutral-400">
-              Numbers appear here on the next load once the file is in place.
-              Visitor tracking on the site itself is separate and already runs
-              from <span className="font-mono">NEXT_PUBLIC_GA_ID</span>.
-            </p>
-          </div>
-        )}
-      </section>
-
-      <AdsEditor />
-
-      <section className="mt-6 glass glass-hairline rounded-2xl p-5">
-        <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
-          Recent activity
-        </h2>
-        {stats.recent.length === 0 ? (
-          <p className="mt-3 text-sm text-neutral-500 dark:text-neutral-400">
-            Nothing yet.
-          </p>
-        ) : (
-          <ul className="mt-3 divide-y divide-black/5 text-sm dark:divide-white/10">
-            {stats.recent.map((ev, i) => (
-              <li key={i} className="flex items-center justify-between gap-3 py-2">
-                <span className="text-neutral-700 dark:text-neutral-300">
-                  {ev.type === "pageview" && `Viewed ${ev.path ?? "/"}`}
-                  {ev.type === "lookup" &&
-                    `Looked up ${ev.site ?? "a link"}${ev.ok === false ? " (failed)" : ""}`}
-                  {ev.type === "download" && `Downloaded ${ev.mode === "audio" ? "MP3 audio" : "video"}`}
-                  {ev.type === "review" && `Trustpilot prompt ${ev.action ?? ""}`}
-                </span>
-                <span className="shrink-0 text-xs text-neutral-400">
-                  {new Date(ev.t).toLocaleString()}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <p className="mt-6 text-center text-xs text-neutral-400">
-        First-party analytics store no cookies, IPs or personal data.
+      <p className="mt-6">
+        <a href={`/api/admin/export?range=${range}d`} className="a-link">
+          Save these days as a spreadsheet file (CSV)
+        </a>
       </p>
-    </main>
+    </AdminShell>
+  );
+}
+
+/** What the figures leave out, said only when it matters for this period. */
+function DataNotes({ stats, tz, now }: { stats: AdminStats; tz: string; now: number }) {
+  const notes: string[] = [];
+  if (stats.dataFrom !== null && stats.dataFrom > stats.period.since) {
+    notes.push(`Records start on ${dayLabel(stats.dataFrom, tz)}, so this period is not complete.`);
+  }
+  if (stats.resultsFrom !== null && stats.resultsFrom > stats.period.since) {
+    notes.push(
+      `Finished downloads and data are counted since ${whenLabel(stats.resultsFrom, tz, now)}. Before that only the start of a download was recorded.`,
+    );
+  }
+  const open = stats.startedSinceResults - stats.now.finished - stats.now.failed;
+  if (stats.resultsFrom !== null && open > 0) {
+    notes.push(`${plural(open, "download")} with no ending recorded: still running, or cut off when the site restarted.`);
+  }
+  if (notes.length === 0) return null;
+  return <p className="mt-2 max-w-[90ch] text-[0.8125rem] text-[var(--a-muted)]">{notes.join(" ")}</p>;
+}
+
+function Platforms({ stats }: { stats: AdminStats }) {
+  // Every address anybody pasted is in here. The ones nothing has ever come
+  // from are on the Failures page, and would only bury the platforms.
+  const working = stats.platforms.filter((p) => p.lookupsOk > 0 || p.started > 0);
+  const others = stats.platforms.length - working.length;
+  const most = Math.max(...working.map((p) => p.lookups), 1);
+  const measured = stats.resultsFrom !== null;
+  const table = (rows: AdminStats["platforms"]) => (
+    <table className="a-table">
+      <thead>
+        <tr>
+          <th className="w-[34%]">Platform</th>
+          <th className="a-num">Links checked</th>
+          <th className="a-num">Worked</th>
+          <th className="a-num a-wide">Failed on our side</th>
+          <th className="a-num">Downloads</th>
+          {measured && <th className="a-num a-wide">Finished</th>}
+          {measured && <th className="a-num a-wide">Data</th>}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((p) => (
+          <tr key={p.name}>
+            <td data-wrap>
+              {p.name}
+              <Bar part={p.lookups} whole={most} />
+            </td>
+            <td className="a-num">{num(p.lookups)}</td>
+            <td className="a-num">{pct(p.lookupsOk, p.lookups, "")}</td>
+            <td className="a-num a-wide">{p.ours ? num(p.ours) : ""}</td>
+            <td className="a-num">{num(p.started)}</td>
+            {measured && (
+              <td className="a-num a-wide">{p.finished + p.failed ? `${num(p.finished)} of ${num(p.finished + p.failed)}` : ""}</td>
+            )}
+            {measured && <td className="a-num a-wide">{p.bytes ? size(p.bytes) : ""}</td>}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+  return (
+    <Panel
+      title="Platforms"
+      aside={stats.now.started > 0 ? `${num(stats.video)} videos and ${num(stats.audio)} MP3s started` : undefined}
+      className="mt-6"
+    >
+      {stats.platforms.length === 0 ? (
+        <Empty>No links checked in this period yet.</Empty>
+      ) : (
+        <>
+          {table(working.slice(0, 10))}
+          {working.length > 10 && (
+            <details className="mt-4">
+              <summary className="cursor-pointer text-[0.8125rem] text-[var(--a-soft)]">
+                Show {plural(working.length - 10, "more site")}
+              </summary>
+              <div className="mt-3">{table(working.slice(10))}</div>
+            </details>
+          )}
+          {others > 0 && (
+            <p className="mt-3 text-[0.8125rem] text-[var(--a-muted)]">
+              Nothing could be read from {plural(others, "other address", "other addresses")} people tried.{" "}
+              <Link href={`/admin/failures?range=${stats.period.days}d`} prefetch={false} className="a-link">
+                See which
+              </Link>
+            </p>
+          )}
+        </>
+      )}
+    </Panel>
+  );
+}
+
+function Server({ server, tz, now }: { server: ServerStatus; tz: string; now: number }) {
+  const gb = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(bytes < 10 * 1024 ** 3 ? 1 : 0)} GB`;
+  return (
+    <Panel title="Server right now">
+      <Facts
+        items={[
+          ["Downloads running", `${server.jobs.active} of ${server.jobs.max} at once`],
+          ["Links waiting to be checked", num(server.lookupsWaiting)],
+          ["Memory free", `${gb(server.memory.free)} of ${gb(server.memory.total)}`],
+          ...(server.disk ? ([["Disk free", `${gb(server.disk.free)} of ${gb(server.disk.total)}`]] as [string, string][]) : []),
+          ...(server.loadPerCore !== null
+            ? ([["Processor in use", `${Math.min(100, Math.round(server.loadPerCore * 100))}%`]] as [string, string][])
+            : []),
+          ["yt-dlp version", server.ytdlp ?? "checking"],
+          [
+            "Version live",
+            server.builtAt ? `${server.commit || "unknown"}, built ${whenLabel(server.builtAt, tz, now)}` : server.commit || "unknown",
+          ],
+          ["Last restart", agoLabel(server.startedAt, now)],
+        ]}
+      />
+    </Panel>
+  );
+}
+
+async function GoogleAnalytics({ range, now }: { range: RangeDays; now: number }) {
+  const { value: ga, at } = await remember(`ga:${range}`, () => getGaSummary(range), (r) => r.status === "ok");
+  if (ga.status === "ok") {
+    return (
+      <Panel
+        title="Google Analytics"
+        note={range === 1 ? "Today so far, in the property's own time zone." : `The last ${range} days including today.`}
+        aside={`Asked ${agoLabel(at, now)}`}
+      >
+        <Facts
+          items={[
+            ["Users", num(ga.data.activeUsers)],
+            ["Sessions", num(ga.data.sessions)],
+            ["Page views", num(ga.data.pageViews)],
+          ]}
+        />
+        <h3 className="mt-4 font-semibold">Countries</h3>
+        <div className="mt-2">
+          {ga.data.topCountries.length === 0 ? (
+            <Empty>None yet.</Empty>
+          ) : (
+            <Facts items={ga.data.topCountries.map((c) => [c.name, num(c.users)])} />
+          )}
+        </div>
+      </Panel>
+    );
+  }
+  return (
+    <Panel title="Google Analytics">
+      {ga.status === "error" ? (
+        <p>
+          <State kind="watch">
+            Google did not give the figures: {ga.message} It is asked again in a minute. If this stays, check that the service
+            account still has Viewer access to the property.
+          </State>
+        </p>
+      ) : (
+        <div className="space-y-2">
+          <p>Not connected on this server.</p>
+          {serviceAccountError() && <p className="text-[var(--a-soft)]">{serviceAccountError()}</p>}
+          <ol className="list-decimal space-y-1 pl-5 text-[var(--a-soft)]">
+            <li>In Google Cloud, enable the Google Analytics Data API and create a service account with a JSON key.</li>
+            <li>In Google Analytics, under Property access management, add the service account&apos;s email as a Viewer.</li>
+            <li>Save the key on the server as ga-key.json in the app&apos;s folder. Keep it there and nowhere else.</li>
+          </ol>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+function sentence(ev: AnalyticsEvent): { what: string; detail: string; bad?: boolean } {
+  const where = ev.site ?? ev.host;
+  const site = where ? platformOf(where) : "a link";
+  if (ev.type === "pageview") return { what: `Visit to ${ev.path ?? "/"}`, detail: ev.ref ? `from ${ev.ref.replace(/^www\./, "")}` : "" };
+  if (ev.type === "lookup") {
+    return ev.ok
+      ? { what: `Checked a link: ${site}`, detail: "" }
+      : { what: `Link did not work: ${site}`, detail: reasonOf(ev.code).label, bad: isOurs(ev.code) };
+  }
+  if (ev.type === "download") return { what: `Download started: ${site}`, detail: ev.mode === "audio" ? "MP3" : "video" };
+  if (ev.type === "result") {
+    const way = !ev.route || ev.route === "direct" ? "" : `through ${ROUTE_NAMES[ev.route] ?? ev.route}`;
+    return ev.ok
+      ? {
+          what: `Download finished: ${site}`,
+          detail: [size(movedBytes(ev)), ev.ms ? `in ${duration(ev.ms)}` : "", way].filter(Boolean).join(" "),
+        }
+      : { what: `Download failed: ${site}`, detail: reasonOf(ev.code).label, bad: isOurs(ev.code) };
+  }
+  return { what: `Trustpilot prompt ${ev.action ?? ""}`, detail: "" };
+}
+
+function Recent({ events, tz, now }: { events: AnalyticsEvent[]; tz: string; now: number }) {
+  return (
+    <Panel title="Latest activity" aside={events[0] ? `Newest ${agoLabel(events[0].t, now)}` : undefined} className="mt-6">
+      {events.length === 0 ? (
+        <Empty>Nothing recorded yet.</Empty>
+      ) : (
+        <table className="a-table">
+          <tbody>
+            {events.map((ev, i) => {
+              const s = sentence(ev);
+              return (
+                <tr key={`${ev.t}-${i}`}>
+                  <td className="w-24 whitespace-nowrap tabular-nums text-[var(--a-muted)]">
+                    {now - ev.t < 86_400_000 ? clockTime(ev.t, tz) : dayLabel(ev.t, tz)}
+                  </td>
+                  <td data-wrap>
+                    {s.bad ? <State kind="problem">{s.what}</State> : s.what}
+                    {s.detail && <span className="block text-[0.8125rem] text-[var(--a-muted)] sm:hidden">{s.detail}</span>}
+                  </td>
+                  <td className="a-wide text-[var(--a-muted)]" data-wrap>
+                    {s.detail}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+    </Panel>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { State } from "@/app/admin/ui";
 import { AD_SLOTS, ADSTERRA_SIZES, type AdSlotKey } from "@/lib/ads";
 
 // Where each slot actually appears, so a banner can be matched to the page
@@ -88,6 +89,15 @@ function codesFrom(d: SettingsView): Record<CodeKey, string> {
   return out;
 }
 
+/** The same settings give the same text, whatever order they came in. Empty boxes count as absent. */
+function fingerprint(v: { snippets: Record<string, string>; codes: Record<string, string>; gaId: string }): string {
+  const tidy = (o: Record<string, string>) =>
+    Object.entries(o)
+      .filter(([, value]) => value.trim())
+      .sort(([a], [b]) => (a < b ? -1 : 1));
+  return JSON.stringify([tidy(v.snippets), tidy(v.codes), v.gaId.trim()]);
+}
+
 export default function AdsEditor() {
   const [snippets, setSnippets] = useState<Record<string, string>>({});
   const [adsterra, setAdsterra] = useState<AdsterraView>({});
@@ -98,23 +108,50 @@ export default function AdsEditor() {
   const setCode = (key: CodeKey, value: string) =>
     setCodes((prev) => ({ ...prev, [key]: value }));
   const [gaId, setGaId] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+  // What the server holds, to tell when there is something to save.
+  const [onServer, setOnServer] = useState("");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
-  useEffect(() => {
-    fetch("/api/admin/ads")
-      .then((r) => (r.ok ? r.json() : {}))
-      .then((d: SettingsView) => {
-        setSnippets(d.snippets ?? {});
-        setAdsterra(d.adsterra ?? {});
-        setCodes(codesFrom(d));
-        setSaved(codesFrom(d));
-        setGaId(d.gaId ?? "");
-      })
-      .catch(() => setMessage({ ok: false, text: "Couldn't load the current settings." }))
-      .finally(() => setLoading(false));
+  const show = useCallback((d: SettingsView) => {
+    const next = { snippets: d.snippets ?? {}, codes: codesFrom(d), gaId: d.gaId ?? "" };
+    setSnippets(next.snippets);
+    setAdsterra(d.adsterra ?? {});
+    setCodes(next.codes);
+    setSaved(next.codes);
+    setGaId(next.gaId);
+    setOnServer(fingerprint(next));
   }, []);
+
+  // A failed load has to stay a failure. It used to be shown as a form with
+  // every box empty, and an empty box means off: pressing Save on it would
+  // have removed every code the site earns from.
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/ads", { cache: "no-store" });
+      if (!res.ok) throw new Error();
+      show((await res.json()) as SettingsView);
+      setState("ready");
+    } catch {
+      setState("failed");
+    }
+  }, [show]);
+
+  useEffect(() => {
+    const first = setTimeout(() => void load(), 0);
+    return () => clearTimeout(first);
+  }, [load]);
+
+  const changed = state === "ready" && fingerprint({ snippets, codes, gaId }) !== onServer;
+
+  // Leaving with something typed and not saved asks first.
+  useEffect(() => {
+    if (!changed) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [changed]);
 
   async function save() {
     setSaving(true);
@@ -128,86 +165,79 @@ export default function AdsEditor() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setMessage({ ok: false, text: data.error ?? "Couldn't save." });
+        setMessage({
+          ok: false,
+          text:
+            res.status === 401
+              ? "Not saved, because you have been signed out. Sign in again in another tab, then press Save here."
+              : `Not saved. ${data.error ?? "Try again."}`,
+        });
         return;
       }
-      setSnippets(data.snippets ?? snippets);
-      setAdsterra(data.adsterra ?? adsterra);
-      setCodes(codesFrom(data));
-      setSaved(codesFrom(data));
-      setGaId(data.gaId ?? gaId);
+      show(data as SettingsView);
       setMessage({
         ok: true,
-        text: "Saved. Takes effect on the next page load, no deploy needed.",
+        text: "Saved. The site uses it from the next page load.",
       });
     } catch {
-      setMessage({ ok: false, text: "Couldn't reach the server." });
+      setMessage({ ok: false, text: "Not saved. The server did not answer. Try again." });
     } finally {
       setSaving(false);
     }
+  }
+
+  if (state === "loading") return <p className="mt-6 text-[var(--a-muted)]">Loading the saved codes.</p>;
+  if (state === "failed") {
+    return (
+      <div className="a-panel mt-6 p-4">
+        <p>
+          <State kind="problem">The saved codes could not be loaded, so they are not shown here. The ads on the site are not affected.</State>
+        </p>
+        <button type="button" onClick={() => void load()} className="a-button mt-3">
+          Try again
+        </button>
+      </div>
+    );
   }
 
   const live = ADSTERRA_SIZES.filter((s) => adsterra[s]);
   const has = (size?: string) => Boolean(size && adsterra[size]);
 
   return (
-    <section className="glass glass-hairline mt-6 rounded-2xl p-5">
+    <section className="mt-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="font-display text-lg font-bold text-neutral-900 dark:text-white">
-            Ads &amp; analytics
-          </h2>
-          <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-            Banners come from Adsterra. {live.length} of {ADSTERRA_SIZES.length} banner
-            sizes have a code
-            {live.length ? `: ${live.join(", ")}` : ""}. A placement whose size has no
-            code shows nothing.
-          </p>
+        <p className="max-w-[75ch] text-[var(--a-soft)]">
+          Banners come from Adsterra. {live.length} of {ADSTERRA_SIZES.length} banner sizes have a code
+          {live.length ? `: ${live.join(", ")}` : ""}. A place whose size has no code shows nothing.
+        </p>
+        <div className="flex items-center gap-3">
+          {changed && !saving && <p className="text-[var(--a-watch)]">Not saved yet</p>}
+          <button type="button" onClick={save} disabled={saving || !changed} className="a-button a-button-main">
+            {saving ? "Saving" : "Save"}
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={save}
-          disabled={saving || loading}
-          className="rounded-xl bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-700 disabled:opacity-60"
-        >
-          {saving ? "Saving..." : "Save"}
-        </button>
       </div>
 
-      {message && (
-        <p
-          role="status"
-          className={`mt-3 rounded-xl px-4 py-2.5 text-sm ${
-            message.ok
-              ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
-              : "bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300"
-          }`}
-        >
-          {message.text}
-        </p>
-      )}
+      <p
+        role="status"
+        className={`mt-3 empty:hidden ${message?.ok ? "text-[var(--a-soft)]" : "text-[var(--a-problem)]"}`}
+      >
+        {message?.text}
+      </p>
 
       <div className="mt-4 grid gap-4 md:grid-cols-2">
         {CODE_FIELDS.map((f) => (
           <div
             key={f.id}
-            className="rounded-xl border border-black/5 bg-white/40 p-4 dark:border-white/10 dark:bg-black/20"
+            className="a-panel p-4"
           >
             <div className="flex items-baseline justify-between gap-3">
-              <label htmlFor={f.id} className="text-sm font-medium text-neutral-800 dark:text-neutral-200">
+              <label htmlFor={f.id} className="font-semibold">
                 Adsterra {f.title} code
               </label>
-              <span
-                className={`text-xs font-semibold ${
-                  saved[f.key]
-                    ? "text-emerald-700 dark:text-emerald-300"
-                    : "text-neutral-500 dark:text-neutral-400"
-                }`}
-              >
-                {saved[f.key] ? "live" : "off"}
-              </span>
+              <State kind={saved[f.key] ? "good" : "off"}>{saved[f.key] ? "On" : "Off"}</State>
             </div>
-            <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">{f.text}</p>
+            <p className="mt-1 text-[0.8125rem] text-[var(--a-muted)]">{f.text}</p>
             <textarea
               id={f.id}
               value={codes[f.key]}
@@ -215,23 +245,23 @@ export default function AdsEditor() {
               rows={3}
               spellCheck={false}
               placeholder={`Paste the whole ${f.title} code from Adsterra here`}
-              className="mt-2 w-full rounded-lg border border-black/10 bg-white/70 px-3 py-1.5 font-mono text-[11px] outline-none focus:border-violet-500 dark:border-white/10 dark:bg-black/30 dark:text-white"
+              className="a-field mt-2 font-mono text-xs"
             />
-            <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+            <p className="mt-1 text-[0.8125rem] text-[var(--a-muted)]">
               Clear the box and save to turn it off.
             </p>
           </div>
         ))}
       </div>
 
-      <div className="mt-4 rounded-xl border border-black/5 bg-white/40 p-4 dark:border-white/10 dark:bg-black/20">
+      <div className="a-panel mt-4 p-4">
         <label
           htmlFor="ga-id"
-          className="block text-sm font-medium text-neutral-800 dark:text-neutral-200"
+          className="block font-semibold"
         >
           Google Analytics measurement id
         </label>
-        <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+        <p className="mt-1 text-[0.8125rem] text-[var(--a-muted)]">
           From GA4, Admin, Data streams, your web stream. Looks like
           <span className="font-mono"> G-ABC1234XYZ</span>. Saving it turns
           tracking on across the site immediately. Leave empty to turn it off.
@@ -242,20 +272,20 @@ export default function AdsEditor() {
           onChange={(e) => setGaId(e.target.value)}
           placeholder="G-ABC1234XYZ"
           spellCheck={false}
-          className="mt-2 w-56 rounded-lg border border-black/10 bg-white/70 px-3 py-1.5 font-mono text-sm outline-none focus:border-violet-500 dark:border-white/10 dark:bg-black/30 dark:text-white"
+          className="a-field mt-2 max-w-60 font-mono"
         />
       </div>
 
-      <div className="mt-4 overflow-x-auto">
-        <table className="w-full min-w-[640px] text-sm">
+      <div className="a-panel mt-4 overflow-x-auto p-4">
+        <table className="a-table min-w-[640px]">
           <thead>
-            <tr className="border-b border-black/5 text-left text-xs uppercase tracking-wide text-neutral-400 dark:border-white/10">
-              <th className="pb-2 pr-3 font-medium">Placement</th>
-              <th className="pb-2 pr-3 font-medium">Adsterra banner</th>
-              <th className="pb-2 font-medium">Or another network&apos;s code</th>
+            <tr>
+              <th>Placement</th>
+              <th>Adsterra banner</th>
+              <th>Or another network&apos;s code</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-black/5 dark:divide-white/10">
+          <tbody>
             {ORDER.map((key) => {
               const cfg = AD_SLOTS[key] as {
                 banner: string;
@@ -279,31 +309,31 @@ export default function AdsEditor() {
               ];
               return (
                 <tr key={key}>
-                  <td className="py-3 pr-3 align-top">
-                    <p className="font-medium text-neutral-800 dark:text-neutral-200">
+                  <td>
+                    <p className="font-medium">
                       {info.label}
                     </p>
-                    <p className="text-xs text-neutral-500 dark:text-neutral-400">{info.where}</p>
+                    <p className="text-[0.8125rem] text-[var(--a-muted)]">{info.where}</p>
                   </td>
-                  <td className="py-3 pr-3 align-top">
+                  <td>
                     <ul className="space-y-1">
                       {sizes.map(({ size, where }) => (
-                        <li key={size} className="text-xs text-neutral-600 dark:text-neutral-300">
+                        <li key={size} className="text-[0.8125rem] text-[var(--a-soft)]">
                           <span className="font-mono font-semibold">{size}</span> on {where}:{" "}
                           <span
                             className={
                               has(size)
-                                ? "font-semibold text-emerald-700 dark:text-emerald-300"
-                                : "font-semibold text-red-700 dark:text-red-300"
+                                ? "font-medium"
+                                : "font-medium text-[var(--a-problem)]"
                             }
                           >
-                            {has(size) ? "live" : "no code"}
+                            {has(size) ? "on" : "no code"}
                           </span>
                         </li>
                       ))}
                     </ul>
                   </td>
-                  <td className="py-3 align-top">
+                  <td>
                     <textarea
                       value={snippets[key] ?? ""}
                       onChange={(e) =>
@@ -313,7 +343,7 @@ export default function AdsEditor() {
                       spellCheck={false}
                       placeholder="Leave empty to show the Adsterra banner"
                       aria-label={`Other network code for ${info.label}`}
-                      className="w-full min-w-[240px] rounded-lg border border-black/10 bg-white/70 px-3 py-1.5 font-mono text-[11px] outline-none focus:border-violet-500 dark:border-white/10 dark:bg-black/30 dark:text-white"
+                      className="a-field min-w-[240px] font-mono text-xs"
                     />
                   </td>
                 </tr>
@@ -323,8 +353,8 @@ export default function AdsEditor() {
         </table>
       </div>
 
-      <details className="mt-4 text-sm text-neutral-600 dark:text-neutral-400">
-        <summary className="cursor-pointer font-medium text-neutral-800 dark:text-neutral-200">
+      <details className="a-panel mt-4 p-4 text-[var(--a-soft)]">
+        <summary className="cursor-pointer font-medium text-[var(--a-ink)]">
           How to change the Adsterra codes
         </summary>
         <ol className="mt-2 list-decimal space-y-1.5 pl-5">
@@ -349,7 +379,7 @@ export default function AdsEditor() {
             the banner is not blocked by the browser.
           </li>
         </ol>
-        <p className="mt-3 font-medium text-neutral-800 dark:text-neutral-200">
+        <p className="mt-3 font-medium text-[var(--a-ink)]">
           Trying a different ad network
         </p>
         <p className="mt-1">

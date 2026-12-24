@@ -28,8 +28,9 @@ import {
 import { noteProxyRefused, proxyGeneration, rotateProxyNow } from "./proxy-health";
 import { BusyError, VisitorBusyError, jobLimiter, jobsPerVisitor } from "./concurrency";
 import { pickProbeUrl, cdnAcceptsDirect } from "./cdn-probe";
-import { recordProxyUsage } from "./proxy-budget";
-import { infoExit, infoFor, takeInfo } from "./info-cache";
+import { logEvent } from "./analytics";
+import { ByteMeter, routeOf, type Route } from "./traffic";
+import { infoExit, infoFor, peekExtractorKey, takeInfo } from "./info-cache";
 import {
   DownloadPace,
   JOB_HARD_CAP_MS,
@@ -372,8 +373,9 @@ const MAX_FILE_BYTES = 40 * 1024 * 1024;
  * already checked (x-photos.ts keeps pbs.twimg.com media links and nothing
  * else), and redirects are refused, so this never fetches anywhere else.
  */
-export function startFileJob(opts: { owner?: string; url: string; title: string; ext: string }): string {
+export function startFileJob(opts: { owner?: string; url: string; title: string; ext: string; site: string }): string {
   const { id, job, tmpDir, releaseOnce } = openJob(opts.owner);
+  let bytes = 0;
   const ext = /^[a-z0-9]{2,5}$/i.test(opts.ext) ? opts.ext.toLowerCase() : "bin";
   void (async () => {
     try {
@@ -389,6 +391,7 @@ export function startFileJob(opts: { owner?: string; url: string; title: string;
         throw new Error(`file fetch answered ${res.status}`);
       }
       const body = Buffer.from(await res.arrayBuffer());
+      bytes = body.length;
       if (body.length === 0 || body.length > MAX_FILE_BYTES) throw new Error("file was empty or too large");
       const filePath = path.join(tmpDir, `file.${ext}`);
       await fsp.writeFile(filePath, body);
@@ -402,10 +405,44 @@ export function startFileJob(opts: { owner?: string; url: string; title: string;
       job.error = "That file couldn't be saved. Please try again.";
       fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
     } finally {
+      logResult(job, { site: opts.site, mode: "video", route: "direct", moved: { direct: bytes }, tries: 1, code: "NETWORK_FAILED" });
       releaseOnce();
     }
   })();
   return id;
+}
+
+/**
+ * Writes down how a download ended, once, for the admin panel: whether it
+ * worked, how long it took, and the bytes each route really carried.
+ */
+function logResult(
+  job: Job,
+  r: {
+    site?: string;
+    host?: string;
+    mode: "video" | "audio";
+    route?: Route;
+    moved?: Partial<Record<Route, number>>;
+    tries: number;
+    code: string;
+  },
+): void {
+  const ok = job.status === "done";
+  const moved: Record<string, number> = {};
+  for (const [route, bytes] of Object.entries(r.moved ?? {})) if (bytes) moved[route] = bytes;
+  void logEvent({
+    type: "result",
+    ok,
+    ...(r.site ? { site: r.site } : {}),
+    ...(r.host ? { host: r.host } : {}),
+    mode: r.mode,
+    ...(r.route ? { route: r.route } : {}),
+    ...(Object.keys(moved).length > 0 ? { moved } : {}),
+    ms: Date.now() - job.createdAt,
+    tries: r.tries,
+    ...(ok ? {} : { code: r.code }),
+  });
 }
 
 // The sticker maker's clip of a video, and how long making one may take. A
@@ -650,7 +687,9 @@ export async function startUploadClipJob(opts: {
   }
   job.status = "converting";
   let current: ChildProcess | null = null;
+  let failCode = "CLIP_FAILED";
   const killTimer = setTimeout(() => {
+    failCode = "TOO_LONG";
     job.status = "error";
     job.error = "That took too long and was stopped. Please try again.";
     stopTree(current);
@@ -684,6 +723,7 @@ export async function startUploadClipJob(opts: {
       }
     }
     if (job.status === "error") fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    logResult(job, { site: "Sticker upload", mode: "video", tries: 1, code: failCode });
     releaseOnce();
   })();
   return id;
@@ -861,8 +901,32 @@ export function startJob(opts: StartJobOptions): string {
   let savedLinks = false;
   const jobStartedAt = Date.now();
 
+  // What each start fetched and which way, for the record written at the end.
+  // Asked now: a download can use up the lookup's saved answer.
+  const site = peekExtractorKey(opts.url) ?? undefined;
+  const attempts: { route: Route; meter: ByteMeter }[] = [];
+  let failCode = "INTERNAL_ERROR";
+  let logged = false;
+  const recordResult = () => {
+    if (logged) return;
+    logged = true;
+    const moved: Partial<Record<Route, number>> = {};
+    for (const a of attempts) moved[a.route] = (moved[a.route] ?? 0) + a.meter.bytes;
+    const last = attempts[attempts.length - 1];
+    logResult(job, {
+      site,
+      host: safeHost(opts.url).replace(/^www\./, ""),
+      mode: opts.mode,
+      route: last?.route,
+      moved,
+      tries: Math.max(1, attempts.length),
+      code: failCode,
+    });
+  };
+
   const stopForTime = (message: string) => {
     if (job.status === "error") return;
+    failCode = "TOO_LONG";
     job.status = "error";
     job.error = message;
     stopTree(current);
@@ -906,6 +970,7 @@ export function startJob(opts: StartJobOptions): string {
       extendedJobs--;
     }
     job.endedAt = Date.now();
+    recordResult();
     if (claimedDub) fs.rm(claimedDub.dir, { recursive: true, force: true }, () => {});
     releaseOnce();
   };
@@ -977,16 +1042,30 @@ export function startJob(opts: StartJobOptions): string {
     runStartedAt = Date.now();
     savedLinks = infoJson !== null;
     runViaExit = proxyFlags.length > 0;
+    const meter = new ByteMeter();
+    attempts.push({ route: routeOf(proxyFlags), meter });
     const child = spawn(YTDLP_PATH, buildArgs(proxyFlags, infoJson), {
       windowsHide: true,
       detached: OWN_GROUP,
     });
     current = child;
 
+    // A chunk can end in the middle of a line, so the last piece waits for the
+    // rest of it. Cut in two, a file's closing line was read as neither half.
+    let partial = "";
+    const takeLine = (line: string) => {
+      if (!line) return;
+      meter.line(line);
+      handleLine(line);
+    };
     child.stdout.on("data", (chunk: Buffer) => {
-      for (const line of chunk.toString().split(/\r?\n/)) {
-        if (line) handleLine(line);
-      }
+      const lines = (partial + chunk.toString()).split(/\r?\n/);
+      partial = lines.pop() ?? "";
+      for (const line of lines) takeLine(line);
+    });
+    child.stdout.on("end", () => {
+      takeLine(partial);
+      partial = "";
     });
     child.stderr.on("data", (chunk: Buffer) => {
       stderrTail = (stderrTail + chunk.toString()).slice(-2000);
@@ -1059,7 +1138,6 @@ export function startJob(opts: StartJobOptions): string {
           const retryProxy =
             infoJson && jobProxy.length > 0 ? jobProxy : forceProxyArgs(opts.url, fallbackExit);
           jobProxy = retryProxy;
-          if (infoJson) void recordProxyUsage(opts.mode);
           run(retryProxy, infoJson);
           return;
         }
@@ -1169,7 +1247,6 @@ export function startJob(opts: StartJobOptions): string {
               // The saved metadata holds the old links, so it goes too, and
               // this run reads the page again before downloading.
               await fsp.rm(path.join(tmpDir, INFO_NAME), { force: true });
-              void recordProxyUsage(opts.mode);
               run(nextFlags);
               return;
             }
@@ -1180,6 +1257,7 @@ export function startJob(opts: StartJobOptions): string {
         // and all) in connection errors and temp paths in write errors, and
         // this string is sent straight to the browser over SSE.
         const { category, message } = classifyFailure(stderrTail);
+        if (job.status !== "error") failCode = category;
         // The marks are the same safe fingerprint lookups log: which error
         // shapes appeared, never the text. Without them five YouTube failures
         // in two days read only "INTERNAL_ERROR", with nothing to go on.
@@ -1209,6 +1287,7 @@ export function startJob(opts: StartJobOptions): string {
         );
         if (files.length === 0) {
           console.error(`[job ${id}] no output file url_host=${safeHost(opts.url)}`);
+          failCode = "NO_FILE";
           job.status = "error";
           job.error = "The file couldn't be prepared. Please try another quality.";
           fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
@@ -1217,6 +1296,9 @@ export function startJob(opts: StartJobOptions): string {
         }
         const filePath = path.join(tmpDir, files[0]);
         const ext = path.extname(files[0]);
+        // Some streams are fetched by ffmpeg, which prints no sizes. The
+        // finished file is what arrived then.
+        if (meter.bytes === 0) meter.wholeFile((await fsp.stat(filePath)).size);
         if (opts.mode === "video" && opts.clip) {
           // The sticker maker wants a few seconds of it, not the whole video.
           job.status = "converting";
@@ -1237,6 +1319,7 @@ export function startJob(opts: StartJobOptions): string {
           const stopped = (job.status as JobStatus) === "error";
           if (stopped || !made) {
             if (!stopped) {
+              failCode = "CLIP_FAILED";
               job.status = "error";
               job.error = dubFailed ? DUB_FAILED : CLIP_FAILED;
             }
@@ -1327,14 +1410,13 @@ export function startJob(opts: StartJobOptions): string {
         } catch {
           return done(null);
         }
-        // This is the part the proxy actually carried, when there was one.
-        if (jobProxy.length > 0) void recordProxyUsage("metadata");
         done(target);
       });
     });
 
   if (barredByCountry) {
     console.log(`[job ${id}] not offered the region exit for this visitor's country host=${host}`);
+    failCode = "AGE_CHECK_COUNTRY";
     job.status = "error";
     job.error = AGE_CHECK_COUNTRY_MESSAGE;
     fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
@@ -1360,7 +1442,6 @@ export function startJob(opts: StartJobOptions): string {
   // The two-step path below exists to fetch media directly when the CDN
   // allows it, which never happens for YouTube.
   if (isYouTube(opts.url)) {
-    void recordProxyUsage(opts.mode);
     const saved = infoFor(opts.url, currentExit);
     if (saved !== null) {
       const target = path.join(tmpDir, INFO_NAME);
@@ -1414,7 +1495,6 @@ export function startJob(opts: StartJobOptions): string {
     if (!infoJson) {
       stderrTail = "";
       // Everything goes over the proxy on this path, page and media both.
-      if (jobProxy.length > 0) void recordProxyUsage(opts.mode);
       return run(jobProxy);
     }
 
@@ -1434,7 +1514,6 @@ export function startJob(opts: StartJobOptions): string {
     // A Facebook download whose lookup went direct has no proxy to fall back
     // to here, and goes direct whatever the probe said.
     const viaProxy = !direct && jobProxy.length > 0;
-    if (viaProxy) void recordProxyUsage(opts.mode);
     console.log(
       `[job ${id}] host=${safeHost(opts.url)} media=${viaProxy ? "proxied" : "direct"}${cached ? " reused" : ""}`,
     );

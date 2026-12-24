@@ -9,7 +9,6 @@ import { crawlSite, type CrawlReport } from "./seo-crawler";
 const DATA_DIR = path.join(process.cwd(), "data");
 const LATEST_FILE = path.join(DATA_DIR, "seo-latest.json");
 const HISTORY_FILE = path.join(DATA_DIR, "seo-history.json");
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_SNAPSHOTS = 52;
 
 export type SeoSnapshot = {
@@ -71,14 +70,5 @@ export async function runAudit(): Promise<CrawlReport> {
     return report;
   } finally {
     running = false;
-  }
-}
-
-/** Runs an audit only if the newest snapshot is missing or over a week old. */
-export async function maybeRunWeekly(): Promise<void> {
-  const history = await readHistory();
-  const last = history[history.length - 1];
-  if (!last || Date.now() - last.t > WEEK_MS) {
-    await runAudit();
   }
 }

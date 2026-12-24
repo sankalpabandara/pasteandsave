@@ -1,510 +1,387 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { requireAdmin } from "@/lib/admin-guard";
-import { maybeRunWeekly, readLatest, readHistory } from "@/lib/seo-history";
-import type { CheckSeverity } from "@/lib/seo-crawler";
-import { getSearchConsoleSummary } from "@/lib/search-console";
-import { analyze } from "@/lib/seo-brain";
-import { readAutoReports, readAutopilotState } from "@/lib/seo-autopilot";
-import { readIndexNowState } from "@/lib/seo-indexnow";
+import { Suspense } from "react";
 import { getBacklinks } from "@/lib/analytics";
-import RunAuditButton from "./RunAuditButton";
+import { agoLabel, dayLabel, whenLabel } from "@/lib/day-range";
+import { remember } from "@/lib/remember";
+import { getSearchConsoleSummary } from "@/lib/search-console";
+import { readAutoReports, readAutopilotState } from "@/lib/seo-autopilot";
+import { analyze, type BrainAnalysis } from "@/lib/seo-brain";
+import type { CrawledPage } from "@/lib/seo-crawler";
+import { readHistory, readLatest } from "@/lib/seo-history";
+import { readIndexNowState } from "@/lib/seo-indexnow";
+import AdminShell from "../AdminShell";
+import { num, pct, plural } from "../format";
+import { openPage } from "../load";
+import { Empty, Facts, Figures, Panel, State } from "../ui";
+import RunCheckButton from "./RunCheckButton";
 
 export const metadata: Metadata = {
-  title: "SEO audit",
+  title: "Admin search",
   robots: { index: false, follow: false },
 };
 
 export const dynamic = "force-dynamic";
 
-const dot: Record<CheckSeverity, string> = {
-  good: "bg-emerald-500",
-  warn: "bg-amber-500",
-  error: "bg-red-500",
-};
+const IMPACT: Record<string, string> = { high: "Important", medium: "Worth doing", low: "Small" };
 
-function scoreColor(score: number): string {
-  if (score >= 90) return "text-emerald-600 dark:text-emerald-400";
-  if (score >= 70) return "text-amber-600 dark:text-amber-400";
-  return "text-red-600 dark:text-red-400";
-}
-
-export default async function SeoAuditPage() {
-  await requireAdmin();
-  // Auto-run the weekly crawl if a fresh snapshot is due, then load results.
-  await maybeRunWeekly();
-  const [report, history, gsc, autoReports, autopilot, indexnow, backlinks] =
-    await Promise.all([
-      readLatest(),
-      readHistory(),
-      getSearchConsoleSummary(),
-      readAutoReports(),
-      readAutopilotState(),
-      readIndexNowState(),
-      getBacklinks(),
-    ]);
-
-  const brain = report ? analyze(report, history) : null;
-  const latestAuto = autoReports[autoReports.length - 1] ?? null;
-  const maxScore = 100;
-
-  const impactColor: Record<string, string> = {
-    high: "bg-red-500/15 text-red-700 dark:text-red-300",
-    medium: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
-    low: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
-  };
+export default async function SearchPage() {
+  const { now, tz } = await openPage();
+  // The page check runs on its own every day (seo-autopilot.ts). This page used
+  // to run one as well when it was due, and waited for the whole crawl.
+  const [report, history, autoReports, autopilot, indexnow, backlinks] = await Promise.all([
+    readLatest(),
+    readHistory(),
+    readAutoReports(),
+    readAutopilotState(),
+    readIndexNowState(),
+    getBacklinks(),
+  ]);
+  const found = report ? analyze(report, history) : null;
+  const last = autoReports.at(-1);
+  const withIssues = report?.pages.filter((p) => p.checks.some((c) => c.severity !== "good")) ?? [];
+  const overdue = autopilot !== null && now > autopilot.nextDueAt + 3 * 3_600_000;
 
   return (
-    <main className="mx-auto max-w-4xl px-4 py-8">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-neutral-900 dark:text-white">
-            SEO audit
-          </h1>
-          <Link
-            href="/admin"
-            className="text-sm text-violet-600 hover:underline dark:text-violet-400"
-          >
-            Back to dashboard
-          </Link>
+    <AdminShell page="search" title="Search" now={now} tz={tz}>
+      <Suspense
+        fallback={
+          <Panel title="Google Search" className="mt-6">
+            <Empty>Asking Google.</Empty>
+          </Panel>
+        }
+      >
+        <GoogleSearch now={now} />
+      </Suspense>
+
+      <Panel
+        title="Page check"
+        note="Every page of the site is opened and its title, description, headings, structured data, images and speed are checked."
+        aside={report ? `Last run ${whenLabel(report.generatedAt, tz, now)}` : undefined}
+        className="mt-6"
+      >
+        {!report || !found ? (
+          <Empty>No check has run yet. The first one starts a minute and a half after the site does.</Empty>
+        ) : (
+          <>
+            <p>
+              <strong className="font-semibold">{report.score} out of 100</strong> over {plural(report.pageCount, "page")}, with{" "}
+              {plural(report.errors, "error")} and {plural(report.warnings, "warning")}. {found.verdict}
+            </p>
+            <p className="mt-1 text-[var(--a-muted)]">{found.trend.summary}</p>
+            <Fixes found={found} />
+            {found.categories.some((c) => c.score < 100) && (
+              <>
+                <h3 className="mt-5 font-semibold">Score by part</h3>
+                <div className="mt-2 max-w-sm">
+                  <Facts items={found.categories.map((c) => [c.label, `${c.score}`])} />
+                </div>
+              </>
+            )}
+            <Keywords found={found} />
+            <PageList pages={withIssues} all={report.pages} />
+          </>
+        )}
+        <div className="mt-5">
+          <RunCheckButton />
         </div>
-        <RunAuditButton />
-      </div>
+      </Panel>
 
-      {!report ? (
-        <p className="glass glass-hairline mt-6 rounded-2xl p-5 text-sm text-neutral-600 dark:text-neutral-400">
-          No audit has run yet. Click “Run audit now”, or wait for the weekly
-          run.
-        </p>
-      ) : (
-        <>
-          <div className="mt-6 grid grid-cols-3 gap-4">
-            <div className="glass glass-hairline rounded-2xl p-5 text-center">
-              <p className={`text-3xl font-bold ${scoreColor(report.score)}`}>
-                {report.score}
-              </p>
-              <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-                Overall score
-              </p>
-            </div>
-            <div className="glass glass-hairline rounded-2xl p-5 text-center">
-              <p className="text-3xl font-bold text-red-600 dark:text-red-400">
-                {report.errors}
-              </p>
-              <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-                Errors
-              </p>
-            </div>
-            <div className="glass glass-hairline rounded-2xl p-5 text-center">
-              <p className="text-3xl font-bold text-amber-600 dark:text-amber-400">
-                {report.warnings}
-              </p>
-              <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-                Warnings
-              </p>
-            </div>
-          </div>
-
-          <p className="mt-3 text-xs text-neutral-400">
-            Crawled {report.pageCount} live pages on{" "}
-            {new Date(report.generatedAt).toLocaleString()}. This audits your
-            own rendered HTML (titles, descriptions, headings, canonical tags,
-            structured data, image alt text, content depth and load time). It
-            can&apos;t see backlinks or keyword volumes; those live in paid
-            tools. Search rankings come from Search Console below.
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <Panel title="Daily check and search engine notice">
+          <p>
+            {autopilot === null ? (
+              <State kind="off">Has not run yet</State>
+            ) : overdue ? (
+              <State kind="watch">Late. It was due {whenLabel(autopilot.nextDueAt, tz, now)}</State>
+            ) : (
+              <State kind="good">Running every {plural(autopilot.cycleHours, "hour")}</State>
+            )}
           </p>
+          <div className="mt-3">
+            <Facts
+              items={[
+                ["Last run", autopilot ? whenLabel(autopilot.lastCycleAt, tz, now) : "never"],
+                ["Next run", autopilot && !overdue ? whenLabel(autopilot.nextDueAt, tz, now) : "at the next hourly look"],
+              ]}
+            />
+          </div>
+          {last && <p className="mt-3 text-[var(--a-soft)]">{last.summary}</p>}
+          {last && last.newIssues.length > 0 && <Issues title="New" items={last.newIssues} />}
+          {last && last.resolvedIssues.length > 0 && <Issues title="Fixed" items={last.resolvedIssues} />}
+          <h3 className="mt-4 font-semibold">IndexNow</h3>
+          <p className="mt-1">
+            {indexnow ? (
+              <State kind={indexnow.lastStatus === "failed" ? "problem" : indexnow.lastStatus === "ok" ? "good" : "off"}>
+                {indexnow.lastDetail}
+              </State>
+            ) : (
+              <span className="text-[var(--a-muted)]">Nothing sent yet. The daily check sends the list of pages.</span>
+            )}
+          </p>
+          <p className="mt-1 text-[0.8125rem] text-[var(--a-muted)]">Google does not use IndexNow. It finds pages from the sitemap.</p>
+        </Panel>
 
-          {brain && (
-            <>
-              <section className="glass glass-hairline mt-6 rounded-2xl p-5">
-                <div className="flex items-center justify-between gap-3">
-                  <h2 className="font-display text-sm font-semibold text-neutral-900 dark:text-white">
-                    Brain analysis
-                  </h2>
-                  <span
-                    className={`text-xs ${
-                      brain.trend.direction === "up"
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : brain.trend.direction === "down"
-                          ? "text-red-600 dark:text-red-400"
-                          : "text-neutral-400"
-                    }`}
-                  >
-                    {brain.trend.direction === "up"
-                      ? "▲ trending up"
-                      : brain.trend.direction === "down"
-                        ? "▼ trending down"
-                        : "steady"}
-                  </span>
-                </div>
-                <p className="mt-2 text-sm text-neutral-700 dark:text-neutral-300">
-                  {brain.verdict}
-                </p>
-                <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-                  {brain.trend.summary}
-                </p>
+        <Panel title="Sites that link here" note="Found from visitors who arrived from them, over all the records kept.">
+          {backlinks.length === 0 ? (
+            <Empty>None yet. One appears as soon as another site sends a visitor.</Empty>
+          ) : (
+            <table className="a-table">
+              <thead>
+                <tr>
+                  <th>Site</th>
+                  <th className="a-num">Visits</th>
+                  <th className="a-num">Last</th>
+                </tr>
+              </thead>
+              <tbody>
+                {backlinks.slice(0, 15).map((b) => (
+                  <tr key={b.domain}>
+                    <td data-wrap>{b.domain}</td>
+                    <td className="a-num">{num(b.hits)}</td>
+                    <td className="a-num text-[var(--a-muted)]">{dayLabel(b.lastSeen, tz)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Panel>
+      </div>
+    </AdminShell>
+  );
+}
 
-                <div className="mt-4 grid gap-3 sm:grid-cols-5">
-                  {brain.categories.map((cat) => (
-                    <div key={cat.key} title={cat.detail}>
-                      <div className="flex items-baseline justify-between">
-                        <span className="text-xs text-neutral-500 dark:text-neutral-400">
-                          {cat.label}
-                        </span>
-                        <span
-                          className={`text-sm font-bold ${scoreColor(cat.score)}`}
-                        >
-                          {cat.score}
-                        </span>
-                      </div>
-                      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
-                        <div
-                          className={`h-full rounded-full ${
-                            cat.score >= 90
-                              ? "bg-emerald-500"
-                              : cat.score >= 70
-                                ? "bg-amber-500"
-                                : "bg-red-500"
-                          }`}
-                          style={{ width: `${cat.score}%` }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
+function Issues({ title, items }: { title: string; items: string[] }) {
+  return (
+    <div className="mt-2">
+      <p className="font-medium">{title}</p>
+      <ul className="list-disc pl-5 text-[var(--a-soft)]">
+        {items.slice(0, 5).map((i) => (
+          <li key={i}>{i}</li>
+        ))}
+      </ul>
+      {items.length > 5 && <p className="text-[var(--a-muted)]">and {items.length - 5} more</p>}
+    </div>
+  );
+}
 
-                <div className="mt-4 border-t border-[var(--hairline)] pt-3">
-                  <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-                    Keyword coverage: {brain.keywordCoveragePct}% of tool pages
-                    carry their main keyword in both title and description
-                  </p>
-                  {brain.keywordGaps.length > 0 && (
-                    <ul className="mt-2 space-y-1 text-xs text-neutral-600 dark:text-neutral-400">
-                      {brain.keywordGaps.slice(0, 6).map((g) => (
-                        <li key={g.path}>
-                          <span className="font-medium">{g.path}</span> misses
-                          &quot;{g.keyword}&quot; in{" "}
-                          {!g.inTitle && !g.inDescription
-                            ? "title and description"
-                            : !g.inTitle
-                              ? "the title"
-                              : "the description"}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              </section>
+function Fixes({ found }: { found: BrainAnalysis }) {
+  if (found.actions.length === 0) return null;
+  return (
+    <>
+      <h3 className="mt-5 font-semibold">What to fix, most important first</h3>
+      <ol className="mt-2 list-decimal space-y-2 pl-5">
+        {found.actions.map((a) => (
+          <li key={a.title}>
+            <span className="font-medium">{a.title}</span>
+            <span className="text-[var(--a-muted)]"> ({IMPACT[a.impact]})</span>
+            <span className="block text-[var(--a-soft)]">
+              {a.detail} On {a.pages.slice(0, 4).join(", ")}
+              {a.pages.length > 4 ? ` and ${a.pages.length - 4} more` : ""}.
+            </span>
+          </li>
+        ))}
+      </ol>
+    </>
+  );
+}
 
-              {brain.actions.length > 0 && (
-                <section className="glass glass-hairline mt-4 rounded-2xl p-5">
-                  <h2 className="font-display text-sm font-semibold text-neutral-900 dark:text-white">
-                    Action plan
-                  </h2>
-                  <ol className="mt-3 space-y-2.5">
-                    {brain.actions.map((a) => (
-                      <li key={a.title} className="flex items-start gap-3 text-sm">
-                        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-violet-600 text-xs font-bold text-white">
-                          {a.priority}
-                        </span>
-                        <div className="min-w-0">
-                          <p className="text-neutral-900 dark:text-white">
-                            <span className="font-medium">{a.title}.</span>{" "}
-                            <span
-                              className={`ml-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${impactColor[a.impact]}`}
-                            >
-                              {a.impact} impact
-                            </span>
-                          </p>
-                          <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
-                            {a.detail} Affects {a.pages.length} page
-                            {a.pages.length === 1 ? "" : "s"}:{" "}
-                            {a.pages.slice(0, 4).join(", ")}
-                            {a.pages.length > 4 ? ` and ${a.pages.length - 4} more` : ""}
-                          </p>
-                        </div>
+function Keywords({ found }: { found: BrainAnalysis }) {
+  return (
+    <>
+      <h3 className="mt-5 font-semibold">Main search words in titles and descriptions</h3>
+      <p className="mt-1 text-[var(--a-soft)]">
+        {found.keywordCoveragePct}% of the tool pages have theirs in both.
+      </p>
+      {found.keywordGaps.length > 0 && (
+        <details className="mt-2">
+          <summary className="cursor-pointer text-[0.8125rem] text-[var(--a-soft)]">
+            Show {plural(found.keywordGaps.length, "page")} without
+          </summary>
+          <table className="a-table mt-3">
+            <thead>
+              <tr>
+                <th>Page</th>
+                <th>Words</th>
+                <th>Missing from</th>
+              </tr>
+            </thead>
+            <tbody>
+              {found.keywordGaps.map((g) => (
+                <tr key={g.path}>
+                  <td data-wrap>{g.path}</td>
+                  <td>{g.keyword}</td>
+                  <td>{[!g.inTitle && "title", !g.inDescription && "description"].filter(Boolean).join(" and ")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      )}
+    </>
+  );
+}
+
+function PageList({ pages, all }: { pages: CrawledPage[]; all: CrawledPage[] }) {
+  const slowest = [...all].sort((a, b) => b.loadMs - a.loadMs);
+  return (
+    <>
+      {pages.length > 0 && (
+        <>
+          <h3 className="mt-5 font-semibold">Pages with something to fix</h3>
+          <ul className="mt-2 divide-y divide-[var(--a-line)]">
+            {pages.map((p) => (
+              <li key={p.path} className="py-2">
+                <a href={p.path} className="a-link">
+                  {p.path}
+                </a>{" "}
+                <span className="text-[var(--a-muted)]">scores {p.score}</span>
+                <ul className="mt-1 space-y-1">
+                  {p.checks
+                    .filter((c) => c.severity !== "good")
+                    .map((c) => (
+                      <li key={c.label}>
+                        <State kind={c.severity === "error" ? "problem" : "watch"}>
+                          {c.label}. <span className="text-[var(--a-soft)]">{c.detail}</span>
+                        </State>
                       </li>
                     ))}
-                  </ol>
-                </section>
-              )}
-            </>
-          )}
-
-          {history.length > 1 && (
-            <section className="mt-6 glass glass-hairline rounded-2xl p-5">
-              <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
-                Score over time
-              </h2>
-              <div className="mt-4 flex items-end gap-1.5" style={{ height: 90 }}>
-                {history.slice(-26).map((s) => (
-                  <div
-                    key={s.t}
-                    className="group flex flex-1 flex-col items-center justify-end"
-                    title={`${new Date(s.t).toLocaleDateString()}: score ${s.score}, ${s.errors} errors, ${s.warnings} warnings`}
-                  >
-                    <div
-                      className="w-full rounded-t bg-violet-500"
-                      style={{ height: `${(s.score / maxScore) * 100}%` }}
-                    />
-                  </div>
-                ))}
-              </div>
-              <p className="mt-2 text-xs text-neutral-400">
-                Weekly snapshots (last {Math.min(history.length, 26)}).
-              </p>
-            </section>
-          )}
+                </ul>
+              </li>
+            ))}
+          </ul>
         </>
       )}
-
-      <div className="mt-6 grid gap-4 lg:grid-cols-2">
-        <section className="glass glass-hairline rounded-2xl p-5">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-sm font-semibold text-neutral-900 dark:text-white">
-              Autopilot
-            </h2>
-            <span
-              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
-                autopilot
-                  ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                  : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-              }`}
-            >
-              {autopilot ? "running" : "waiting for first cycle"}
-            </span>
-          </div>
-          <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
-            Audits every page, writes a change report and pings search engines
-            on its own, every {autopilot?.cycleHours ?? 24} hours.
-          </p>
-          {autopilot && (
-            <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
-              Last cycle {new Date(autopilot.lastCycleAt).toLocaleString()} ·
-              next due {new Date(autopilot.nextDueAt).toLocaleString()}
-            </p>
-          )}
-          {latestAuto && (
-            <div className="mt-3 border-t border-[var(--hairline)] pt-3">
-              <p className="text-sm text-neutral-700 dark:text-neutral-300">
-                {latestAuto.summary}
-              </p>
-              {latestAuto.newIssues.length > 0 && (
-                <ul className="mt-2 space-y-1 text-xs text-red-600 dark:text-red-400">
-                  {latestAuto.newIssues.slice(0, 5).map((i) => (
-                    <li key={i}>New: {i}</li>
-                  ))}
-                </ul>
-              )}
-              {latestAuto.resolvedIssues.length > 0 && (
-                <ul className="mt-2 space-y-1 text-xs text-emerald-600 dark:text-emerald-400">
-                  {latestAuto.resolvedIssues.slice(0, 5).map((i) => (
-                    <li key={i}>Resolved: {i}</li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-          <div className="mt-3 border-t border-[var(--hairline)] pt-3">
-            <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-              Instant indexing (IndexNow)
-            </p>
-            <p
-              className={`mt-1 text-xs ${
-                indexnow?.lastStatus === "ok"
-                  ? "text-emerald-600 dark:text-emerald-400"
-                  : indexnow?.lastStatus === "failed"
-                    ? "text-red-600 dark:text-red-400"
-                    : "text-neutral-500 dark:text-neutral-400"
-              }`}
-            >
-              {indexnow
-                ? indexnow.lastDetail
-                : "No submission yet. The first autopilot cycle handles it."}
-            </p>
-          </div>
-        </section>
-
-        <section className="glass glass-hairline rounded-2xl p-5">
-          <h2 className="font-display text-sm font-semibold text-neutral-900 dark:text-white">
-            Discovered backlinks
-          </h2>
-          <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
-            Sites that actually sent visitors here, straight from first-party
-            traffic. Every domain below links to you somewhere.
-          </p>
-          {backlinks.length === 0 ? (
-            <p className="mt-3 text-sm text-neutral-500 dark:text-neutral-400">
-              None discovered yet. They appear as soon as another site sends a
-              visitor.
-            </p>
-          ) : (
-            <ul className="mt-3 space-y-2">
-              {backlinks.slice(0, 10).map((b) => (
-                <li
-                  key={b.domain}
-                  className="flex items-center justify-between gap-3 text-sm"
-                >
-                  <span className="truncate text-neutral-700 dark:text-neutral-300">
-                    {b.domain}
-                  </span>
-                  <span className="shrink-0 text-xs text-neutral-500 dark:text-neutral-400">
-                    {b.hits.toLocaleString()} visit{b.hits === 1 ? "" : "s"} ·
-                    last {new Date(b.lastSeen).toLocaleDateString()}
-                  </span>
-                </li>
+      <details className="mt-5">
+        <summary className="cursor-pointer text-[0.8125rem] text-[var(--a-soft)]">Show all {plural(all.length, "page")}, slowest first</summary>
+        <div className="mt-3 max-h-96 overflow-y-auto">
+          <table className="a-table">
+            <thead>
+              <tr>
+                <th>Page</th>
+                <th className="a-num">Time to load</th>
+                <th className="a-num">Score</th>
+              </tr>
+            </thead>
+            <tbody>
+              {slowest.map((p) => (
+                <tr key={p.path}>
+                  <td data-wrap>
+                    <a href={p.path} className="a-link">
+                      {p.path}
+                    </a>
+                  </td>
+                  <td className="a-num">{num(p.loadMs)} ms</td>
+                  <td className="a-num">{p.score}</td>
+                </tr>
               ))}
-            </ul>
-          )}
-        </section>
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </>
+  );
+}
+
+const moved = (now: number, before: number) => {
+  if (before === 0) return "none in the 28 days before";
+  const by = Math.round(((now - before) / before) * 100);
+  return by === 0 ? "the same as the 28 days before" : `${by > 0 ? "up" : "down"} ${num(Math.abs(by))}% on the 28 days before`;
+};
+
+async function GoogleSearch({ now }: { now: number }) {
+  const { value: gsc, at } = await remember("gsc", getSearchConsoleSummary, (r) => r.status === "ok");
+  if (gsc.status === "error") {
+    return (
+      <Panel title="Google Search" className="mt-6">
+        <State kind="watch">
+          Google did not give the figures: {gsc.message} It is asked again in a minute. If this stays, check GSC_SITE_URL and
+          that the service account is still a user of the property.
+        </State>
+      </Panel>
+    );
+  }
+  if (gsc.status === "unconfigured") {
+    return (
+      <Panel title="Google Search" className="mt-6">
+        <p>Not connected on this server. It shows the words people searched when Google showed the site.</p>
+        <ol className="mt-2 list-decimal space-y-1 pl-5 text-[var(--a-soft)]">
+          <li>Verify the domain in Google Search Console.</li>
+          <li>Add the service account&apos;s email as a user of the property.</li>
+          <li>Set GSC_SITE_URL on the server, next to the service account key.</li>
+        </ol>
+      </Panel>
+    );
+  }
+  const d = gsc.data;
+  return (
+    <section aria-labelledby="google" className="mt-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+        <h2 id="google" className="text-[0.9375rem] font-semibold">
+          Google Search, 28 days
+        </h2>
+        <p className="text-[0.8125rem] text-[var(--a-muted)]">Google runs two days behind. Asked {agoLabel(at, now)}</p>
       </div>
-
-      <section className="mt-6 glass glass-hairline rounded-2xl p-5">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
-            Search Console: real search queries
-          </h2>
-          <span className="text-xs text-neutral-400">last 28 days</span>
+      <div className="mt-3">
+        <Figures
+          items={[
+            { label: "Clicks", value: num(d.totalClicks), note: moved(d.totalClicks, d.before.clicks) },
+            { label: "Times shown", value: num(d.totalImpressions), note: moved(d.totalImpressions, d.before.impressions) },
+            {
+              label: "Clicked when shown",
+              value: d.totalImpressions ? `${((d.totalClicks / d.totalImpressions) * 100).toFixed(1)}%` : "0%",
+              note: d.before.impressions
+                ? `${((d.before.clicks / d.before.impressions) * 100).toFixed(1)}% in the 28 days before`
+                : "nothing to compare with",
+            },
+            {
+              label: "Average position",
+              value: d.avgPosition.toFixed(1),
+              note: d.before.position ? `${d.before.position.toFixed(1)} in the 28 days before` : "nothing to compare with",
+            },
+          ]}
+        />
+      </div>
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <Panel title="Searches that bring people">
+          <Rows head="Search" rows={d.topQueries.map((q) => ({ name: q.query, ...q }))} />
+        </Panel>
+        <div className="grid min-w-0 content-start gap-6">
+          <Panel title="Almost on the first page" note="Shown often from position 8 to 20. A better page for these gains the most clicks.">
+            <Rows head="Search" rows={d.nearly.map((q) => ({ name: q.query, ...q }))} />
+          </Panel>
+          <Panel title="Pages that bring people">
+            <Rows head="Page" rows={d.topPages.map((p) => ({ name: p.path, ...p }))} />
+          </Panel>
         </div>
+      </div>
+    </section>
+  );
+}
 
-        {gsc.status === "ok" ? (
-          <>
-            <div className="mt-3 grid grid-cols-3 gap-4">
-              <div>
-                <p className="text-xl font-bold text-neutral-900 dark:text-white">
-                  {gsc.data.totalClicks.toLocaleString()}
-                </p>
-                <p className="text-xs text-neutral-500 dark:text-neutral-400">Clicks</p>
-              </div>
-              <div>
-                <p className="text-xl font-bold text-neutral-900 dark:text-white">
-                  {gsc.data.totalImpressions.toLocaleString()}
-                </p>
-                <p className="text-xs text-neutral-500 dark:text-neutral-400">Impressions</p>
-              </div>
-              <div>
-                <p className="text-xl font-bold text-neutral-900 dark:text-white">
-                  {gsc.data.avgPosition.toFixed(1)}
-                </p>
-                <p className="text-xs text-neutral-500 dark:text-neutral-400">Avg position</p>
-              </div>
-            </div>
-            {gsc.data.topQueries.length > 0 && (
-              <div className="mt-4 overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="text-xs text-neutral-400">
-                      <th className="pb-2 font-medium">Query</th>
-                      <th className="pb-2 text-right font-medium">Clicks</th>
-                      <th className="pb-2 text-right font-medium">Impr.</th>
-                      <th className="pb-2 text-right font-medium">CTR</th>
-                      <th className="pb-2 text-right font-medium">Pos.</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {gsc.data.topQueries.map((q) => (
-                      <tr key={q.query} className="border-t border-black/5 dark:border-white/10">
-                        <td className="py-1.5 pr-3 text-neutral-700 dark:text-neutral-300">
-                          {q.query}
-                        </td>
-                        <td className="py-1.5 text-right text-neutral-900 dark:text-white">
-                          {q.clicks.toLocaleString()}
-                        </td>
-                        <td className="py-1.5 text-right text-neutral-500 dark:text-neutral-400">
-                          {q.impressions.toLocaleString()}
-                        </td>
-                        <td className="py-1.5 text-right text-neutral-500 dark:text-neutral-400">
-                          {(q.ctr * 100).toFixed(1)}%
-                        </td>
-                        <td className="py-1.5 text-right text-neutral-500 dark:text-neutral-400">
-                          {q.position.toFixed(1)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </>
-        ) : gsc.status === "error" ? (
-          <p className="mt-2 text-sm text-amber-600 dark:text-amber-400">
-            Couldn&apos;t load Search Console data: {gsc.message}. Check
-            GSC_SITE_URL and that the service account is a user of that property.
-          </p>
-        ) : (
-          <div className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
-            <p>
-              Not connected. This shows the real keywords people search to find
-              you, the free version of what paid keyword tools sell. To connect:
-            </p>
-            <ol className="mt-2 list-decimal space-y-1 pl-5 text-neutral-500 dark:text-neutral-400">
-              <li>Verify your domain in Google Search Console.</li>
-              <li>
-                Add the service account email as a user of the property in
-                Search Console settings.
-              </li>
-              <li>
-                Set <span className="font-mono">GOOGLE_SERVICE_ACCOUNT_JSON</span> and{" "}
-                <span className="font-mono">GSC_SITE_URL</span> in the environment.
-              </li>
-            </ol>
-          </div>
-        )}
-      </section>
-
-      {report && (
-        <div className="mt-6 space-y-4">
-          {report.pages.map((page) => (
-            <section
-              key={page.path}
-              className="glass glass-hairline rounded-2xl p-5"
-            >
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <Link
-                    href={page.path}
-                    className="truncate font-medium text-neutral-900 hover:text-violet-600 dark:text-white dark:hover:text-violet-400"
-                  >
-                    {page.path}
-                  </Link>
-                  <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
-                    HTTP {page.status} · {page.loadMs} ms
-                  </p>
-                </div>
-                <span className={`shrink-0 text-lg font-bold ${scoreColor(page.score)}`}>
-                  {page.score}
-                </span>
-              </div>
-              <ul className="mt-3 space-y-1.5">
-                {page.checks
-                  .filter((c) => c.severity !== "good")
-                  .map((c, i) => (
-                    <li key={i} className="flex items-start gap-2 text-sm">
-                      <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${dot[c.severity]}`} />
-                      <span className="text-neutral-700 dark:text-neutral-300">
-                        <span className="font-medium">{c.label}.</span>{" "}
-                        <span className="text-neutral-500 dark:text-neutral-400">
-                          {c.detail}
-                        </span>
-                      </span>
-                    </li>
-                  ))}
-                {page.checks.every((c) => c.severity === "good") && (
-                  <li className="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400">
-                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                    No issues found.
-                  </li>
-                )}
-              </ul>
-            </section>
-          ))}
-        </div>
-      )}
-
-      <p className="mt-6 text-center text-xs text-neutral-400">
-        The weekly audit runs automatically in the background. A scheduler can
-        also POST to /api/admin/seo-report with a bearer token.
-      </p>
-    </main>
+function Rows({ head, rows }: { head: string; rows: { name: string; clicks: number; impressions: number; position: number }[] }) {
+  if (rows.length === 0) return <Empty>None yet.</Empty>;
+  return (
+    <table className="a-table">
+      <thead>
+        <tr>
+          <th>{head}</th>
+          <th className="a-num">Clicks</th>
+          <th className="a-num">Shown</th>
+          <th className="a-num a-wide">Clicked</th>
+          <th className="a-num">Position</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.name}>
+            <td data-wrap>{r.name}</td>
+            <td className="a-num">{num(r.clicks)}</td>
+            <td className="a-num">{num(r.impressions)}</td>
+            <td className="a-num a-wide">{pct(r.clicks, r.impressions, "")}</td>
+            <td className="a-num">{r.position.toFixed(1)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

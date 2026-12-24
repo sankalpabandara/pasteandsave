@@ -6,7 +6,8 @@ import { photoIndexOf, photosFor } from "@/lib/x-photos";
 import { isSafeUrl, isValidFormatId, usesProxy } from "@/lib/ytdlp";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { BusyError, VisitorBusyError } from "@/lib/concurrency";
-import { logEvent } from "@/lib/analytics";
+import { logEvent, readEvents } from "@/lib/analytics";
+import { connectionBytesSince } from "@/lib/admin-stats";
 import { peekExtractorKey } from "@/lib/info-cache";
 import { proxyBudgetOk } from "@/lib/proxy-budget";
 import { resolveLink } from "@/lib/resolve-link";
@@ -121,6 +122,7 @@ export async function POST(request: NextRequest) {
         url: photo.url,
         title: isSuno ? `${title} cover` : photoIndex > 1 ? `${title} ${photoIndex}` : title,
         ext: photo.ext,
+        site: photoSite,
       });
       void logEvent({ type: "download", mode: "video", site: photoSite, proxied: false });
       return Response.json({ jobId: id });
@@ -138,10 +140,11 @@ export async function POST(request: NextRequest) {
     return Response.json({ error: SUNO_NOTICE, code: "SUNO_AUDIO_LOCKED" }, { status: 400 });
   }
 
-  // Only downloads routed through the metered proxy count against the daily
-  // budget; everything that works direct is never limited.
+  // Only downloads through the connection YTDLP_PROXY names count against the
+  // daily ceiling, when one is set; everything that works direct is never
+  // limited.
   const proxied = usesProxy(target);
-  if (proxied && !(await proxyBudgetOk())) {
+  if (proxied && !(await proxyBudgetOk(async (since) => connectionBytesSince(await readEvents(), since)))) {
     return Response.json(
       {
         error:

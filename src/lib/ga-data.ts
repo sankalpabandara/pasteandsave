@@ -56,6 +56,8 @@ export async function getGaSummary(days = 28): Promise<GaResult> {
         method: "POST",
         headers,
         body: JSON.stringify(body),
+        // A slow answer must not hold the page up.
+        signal: AbortSignal.timeout(8_000),
       });
       if (!res.ok) throw new Error(`GA Data API returned ${res.status}`);
       return res.json();

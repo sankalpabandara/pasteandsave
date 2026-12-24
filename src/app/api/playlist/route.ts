@@ -6,6 +6,14 @@ import { logEvent } from "@/lib/analytics";
 
 export const runtime = "nodejs";
 
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www[.]/, "");
+  } catch {
+    return "";
+  }
+}
+
 export async function POST(request: NextRequest) {
   if (!rateLimit(`playlist:${clientIp(request)}`, 15, 60_000)) {
     return Response.json(
@@ -43,8 +51,8 @@ export async function POST(request: NextRequest) {
     void logEvent({ type: "lookup", ok: true, site: "playlist" });
     return Response.json(playlist);
   } catch (err) {
-    void logEvent({ type: "lookup", ok: false });
-    const { error, status } = userFacingError(err);
+    const { error, status, code } = userFacingError(err);
+    void logEvent({ type: "lookup", ok: false, host: hostOf(url), code });
     if (status >= 500) console.error("yt-dlp playlist error", err);
     return Response.json({ error }, { status });
   }

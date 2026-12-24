@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import type { NextConfig } from "next";
 
 /**
@@ -7,6 +8,19 @@ import type { NextConfig } from "next";
  * test/i18n.test.mjs fails if the two lists ever differ.
  */
 const PREFIXED_LOCALES = "es|pt|id";
+
+/** The commit being built, so the admin panel can say what is live. */
+function commit(): string {
+  try {
+    return execFileSync("git", ["rev-parse", "--short=8", "HEAD"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true,
+    }).trim();
+  } catch {
+    return "";
+  }
+}
 
 const isProd = process.env.NODE_ENV === "production";
 
@@ -59,6 +73,9 @@ const nextConfig: NextConfig = {
   // /terms does not exist" after a Next upgrade: leftovers from the previous
   // version sat alongside the new output and the server read both.
   distDir: process.env.NEXT_DIST_DIR || ".next",
+
+  // Written into the code when it is built. Read only by the admin panel.
+  env: { SITE_COMMIT: commit(), SITE_BUILT_AT: String(Date.now()) },
 
   // Produces a self-contained server bundle for easy VPS/Docker deployment.
   output: "standalone",

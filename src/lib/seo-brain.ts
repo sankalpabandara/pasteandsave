@@ -73,11 +73,11 @@ const CATEGORY_OF: Record<string, CategoryScore["key"]> = {
 };
 
 const CATEGORY_LABELS: Record<CategoryScore["key"], string> = {
-  content: "Content quality",
-  metadata: "Titles & metadata",
-  technical: "Technical health",
+  content: "Content",
+  metadata: "Titles and descriptions",
+  technical: "Technical",
   performance: "Speed",
-  structure: "Structure & schema",
+  structure: "Structure",
 };
 
 // How much a single finding is expected to move rankings once fixed.
@@ -213,7 +213,7 @@ function keywordAnalysis(pages: CrawledPage[]): {
 
 function readTrend(history: SeoSnapshot[]): TrendVerdict {
   if (history.length < 2) {
-    return { direction: "flat", change: 0, summary: "Not enough history yet. Trends appear after a few audits." };
+    return { direction: "flat", change: 0, summary: "Too few checks yet to compare." };
   }
   const recent = history.slice(-5);
   const first = recent[0]!.score;
@@ -223,27 +223,27 @@ function readTrend(history: SeoSnapshot[]): TrendVerdict {
     return {
       direction: "up",
       change,
-      summary: `Score climbed ${change} points over the last ${recent.length} audits. Keep going.`,
+      summary: `Up ${change} points over the last ${recent.length} checks.`,
     };
   if (change < -1)
     return {
       direction: "down",
       change,
-      summary: `Score dropped ${Math.abs(change)} points over the last ${recent.length} audits. Check the action plan.`,
+      summary: `Down ${Math.abs(change)} points over the last ${recent.length} checks.`,
     };
-  return { direction: "flat", change: 0, summary: "Score is holding steady across recent audits." };
+  return { direction: "flat", change: 0, summary: "The score has not moved over the last few checks." };
 }
 
 function verdictFor(overall: number, actions: ActionItem[], trend: TrendVerdict): string {
   const high = actions.filter((a) => a.impact === "high").length;
   if (high > 0)
-    return `${high} high-impact issue${high === 1 ? "" : "s"} found. Fix these first; they hold rankings back the most.`;
+    return `${high} important issue${high === 1 ? "" : "s"} found. Fix ${high === 1 ? "it" : "these"} first.`;
   if (overall >= 95)
     return trend.direction === "down"
-      ? "Site is technically strong but slipping. Review recent changes."
-      : "Site is in top technical shape. Growth now comes from content and links, not fixes.";
-  if (overall >= 80) return "Solid foundation with room to tighten. Work the action plan top to bottom.";
-  return "The site needs technical work before it can rank well. Start at priority 1.";
+      ? "The pages are in good shape but slipping. Look at what changed lately."
+      : "Nothing on the pages is holding the site back. More visitors now come from new pages and links, not fixes.";
+  if (overall >= 80) return "Mostly fine, with some things to fix. Start at the top of the list.";
+  return "The pages need work before they can rank well. Start at the top of the list.";
 }
 
 export function analyze(report: CrawlReport, history: SeoSnapshot[]): BrainAnalysis {

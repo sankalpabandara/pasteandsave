@@ -1,23 +1,22 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { isAdmin } from "@/lib/admin-guard";
 import LoginForm from "./LoginForm";
+import "../admin.css";
 
 export const metadata: Metadata = {
   title: "Admin sign in",
   robots: { index: false, follow: false },
 };
 
-export default function AdminLoginPage() {
+export default async function AdminLoginPage() {
+  if (await isAdmin()) redirect("/admin");
   return (
-    <main className="flex min-h-screen items-center justify-center px-4">
-      <div className="glass glass-strong glass-sheen w-full max-w-sm rounded-3xl p-6">
-        <h1 className="font-display text-xl font-bold text-neutral-900 dark:text-white">
-          Admin sign in
-        </h1>
-        <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-          Enter the admin password to view the dashboard.
-        </p>
+    <div className="admin flex items-start justify-center px-4 pt-[18vh]">
+      <main className="a-panel w-full max-w-sm p-6">
+        <h1 className="text-lg font-semibold">Sign in to the admin panel</h1>
         <LoginForm />
-      </div>
-    </main>
+      </main>
+    </div>
   );
 }
