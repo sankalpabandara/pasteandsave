@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { agentDocFor } from "@/lib/agent-view";
 import { mergeVary } from "@/lib/negotiate";
+import { agentDocFor, statusDoc, type AgentDoc } from "@/lib/agent-view";
+import { getHealth, readStatusLog } from "@/lib/status-store";
 
 // The agent view of a page: /agent for the home page, /agent/blog/x for
 // /blog/x, /agent/es/tiktok-video-downloader for a translated page.
@@ -18,8 +19,16 @@ export const dynamic = "force-dynamic";
 
 const TYPE = "text/markdown; charset=utf-8";
 
-function respond(request: Request, path: string, withBody: boolean): Response {
-  const doc = agentDocFor(path);
+async function docFor(path: string): Promise<AgentDoc | null> {
+  if (path === "/status") {
+    const [report, log] = await Promise.all([getHealth(), readStatusLog()]);
+    return statusDoc(report, log.changes);
+  }
+  return agentDocFor(path);
+}
+
+async function respond(request: Request, path: string, withBody: boolean): Promise<Response> {
+  const doc = await docFor(path);
   const mode = request.headers.get("x-agent-view");
   const negotiated = mode === "negotiated" || mode === "verified";
   if (!doc) {

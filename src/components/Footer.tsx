@@ -63,6 +63,11 @@ export default async function Footer({ path = "/" }: { path?: string }) {
                 </Link>
               </li>
               <li>
+                <Link href="/status" className="hover:text-neutral-900 dark:hover:text-white">
+                  Is it working?
+                </Link>
+              </li>
+              <li>
                 <Link href="/blog" className="hover:text-neutral-900 dark:hover:text-white">
                   Blog and guides
                 </Link>

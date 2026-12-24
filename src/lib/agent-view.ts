@@ -16,6 +16,8 @@ import { getDict, localizedTool, toolName } from "@/i18n";
 import { SUPPORTED_SITES, SUPPORTED_SITES_BUILT, SUPPORTED_SITES_SOURCE } from "@/lib/supported-sites";
 import { sitePaths } from "@/lib/site-paths";
 import { agentPath } from "@/lib/negotiate";
+import { CODE_MEANING, MIN_CHECKS, STATE_LABEL, type HealthReport, type StatusChange } from "@/lib/platform-health";
+import { formatAgo, formatChecked, pct, toolPageFor } from "@/lib/status-text";
 import {
   CONFLICTS,
   FACTS,
@@ -69,9 +71,7 @@ function englishPages(): string[] {
   return sitePaths(
     TOOL_PAGES.map((t) => t.slug),
     POSTS.map((p) => p.slug),
-  )
-    .filter((p) => !keep.has(p))
-    .concat("/supported-sites");
+  ).filter((p) => !keep.has(p));
 }
 
 let pageSet: Set<string> | null = null;
@@ -205,6 +205,8 @@ function homeDoc(locale: Locale): AgentDoc {
   if (locale === "en") {
     out.push(factsSection(["service", "cost", "eligibility", "limits", "sites"]));
     out.push(openQuestionsSection(["no-limits-wording"]));
+    // The first page an assistant reads is the one that says where the live data is.
+    out.push(liveSection());
     out.push(`## Next step`, "", `${NEXT_STEP.label}: ${NEXT_STEP.url}`, "");
     out.push(
       "## Pages with an agent view",
@@ -393,12 +395,74 @@ function factsDoc(): AgentDoc {
   return { markdown: out.join("\n"), canonicalUrl: "", locale: "en" };
 }
 
+/**
+ * The status page as Markdown. Built from the same report the page and the
+ * JSON use, so the three cannot disagree. It takes the report as an argument
+ * because reading the event log is asynchronous and this module is not; the
+ * route fetches it and passes it in.
+ */
+export function statusDoc(report: HealthReport, changes: StatusChange[]): AgentDoc {
+  const canonicalUrl = abs("/status");
+  const rows = [...report.platforms].sort((a, b) => b.week.counted - a.week.counted);
+  const out: string[] = [
+    `# Is PasteAndSave working today?`,
+    "",
+    `Agent view of ${canonicalUrl}. Cite and link to that page.`,
+    "Language: en",
+    `Numbers generated: ${formatChecked(report.generatedAt)}`,
+    "",
+    "Whether downloads are working for each site right now, worked out from the links visitors pasted into PasteAndSave in the last 7 days. These are real link checks, not synthetic tests.",
+    "",
+    "## Status by site",
+    "",
+    "| Site | Status | Success rate, 7 days | Checks, 7 days | Success rate, 24 hours | Last success |",
+    "| --- | --- | --- | --- | --- | --- |",
+    ...rows.map((p) => {
+      const tool = toolPageFor(p.slug);
+      const name = tool ? `[${p.name}](${abs(`/${tool}`)})` : p.name;
+      const enough = p.state !== "no-data";
+      return `| ${name} | ${STATE_LABEL[p.state]} | ${enough ? pct(p.week.rate) : "Not enough checks"} | ${p.week.counted} | ${p.day.counted >= 10 ? pct(p.day.rate) : "Not enough checks"} | ${p.lastOkAt ? formatAgo(report.generatedAt, p.lastOkAt) : "None this week"} |`;
+    }),
+    "",
+  ];
+  const problems = rows.filter((p) => p.topServiceCode && p.state !== "working" && p.state !== "no-data");
+  if (problems.length) {
+    out.push("## Current problems", "");
+    for (const p of problems) {
+      out.push(`* ${p.name}: most common problem is ${CODE_MEANING[p.topServiceCode!] ?? "an error we could not name"}.`);
+    }
+    out.push("");
+  }
+  out.push("## Recent changes", "");
+  if (changes.length === 0) out.push("No site has changed status since the record began.", "");
+  else {
+    for (const c of changes.slice(0, 12)) {
+      out.push(`* ${formatChecked(c.t)}: ${c.name} went from ${STATE_LABEL[c.from].toLowerCase()} to ${STATE_LABEL[c.to].toLowerCase()}.`);
+    }
+    out.push("");
+  }
+  out.push(
+    "## How the status is worked out",
+    "",
+    `* A site needs at least ${MIN_CHECKS} checks in the last 7 days before it gets a status.`,
+    "* A check counts for the site when it gave a download list, and against the site when it failed because of the service or the site itself.",
+    "* A failure caused by the link is never counted against a site. That covers private posts, removed videos, age restricted videos and links that are not a video.",
+    "* A busy last 24 hours (10 or more checks) can lower the status before the week does.",
+    "",
+    `Machine readable: ${base}/api/status (JSON, open to any origin, cached for 5 minutes).`,
+    "",
+  );
+  return { markdown: out.join("\n"), canonicalUrl, locale: "en" };
+}
+
 // ---------------------------------------------------------------------------
 // Entry point
 
 /** The agent view of a page address (language prefix included), or null when that page has none. */
 export function agentDocFor(pagePath: string): AgentDoc | null {
   if (pagePath === "/facts") return factsDoc();
+  // Built from live data, so the route asks statusDoc for it directly.
+  if (pagePath === "/status") return null;
   const page = pageWithAgentView(pagePath);
   if (!page) return null;
   const { locale: prefixed, rest } = splitLocalePath(page);

@@ -19,6 +19,9 @@ const CHANGED = {
   stickers: new Date("2026-12-09T00:00:00Z"),
   extension: new Date("2026-11-28T00:00:00Z"),
   supportedSites: new Date("2026-11-28T00:00:00Z"),
+  // The day the page was added. Its numbers move every day, but this date is only
+  // for what the page is: change it when the page's wording or method changes.
+  status: new Date("2026-12-24T00:00:00Z"),
   legal: new Date("2026-11-25T00:00:00Z"),
 };
 
@@ -31,7 +34,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const pages: {
     path: string;
     priority: number;
-    changeFrequency: "weekly" | "monthly" | "yearly";
+    changeFrequency: "daily" | "weekly" | "monthly" | "yearly";
     lastModified: Date;
     images?: string[];
   }[] = [
@@ -59,6 +62,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     })),
     { path: "/extension", priority: 0.8, changeFrequency: "monthly", lastModified: CHANGED.extension },
     { path: "/supported-sites", priority: 0.8, changeFrequency: "monthly", lastModified: CHANGED.supportedSites },
+    { path: "/status", priority: 0.6, changeFrequency: "daily", lastModified: CHANGED.status },
     { path: "/terms", priority: 0.2, changeFrequency: "yearly", lastModified: CHANGED.legal },
     { path: "/privacy", priority: 0.2, changeFrequency: "yearly", lastModified: CHANGED.legal },
   ];

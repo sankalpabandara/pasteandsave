@@ -3,6 +3,7 @@ import path from "node:path";
 import type { CrawlReport } from "./seo-crawler";
 import { readLatest, runAudit } from "./seo-history";
 import { submitToIndexNow } from "./seo-indexnow";
+import { readReach, runDailyReach } from "./inbox-store";
 
 // The autopilot is the site's SEO heartbeat. Once the server is up it keeps
 // working on its own: every cycle it re-audits all pages, writes a report of
@@ -100,6 +101,10 @@ export async function runAutopilotCycle(): Promise<AutoReport> {
 
   const indexing = await submitToIndexNow();
 
+  // The day's AI reach snapshot, the platform status log and the question
+  // inbox. A failure here must never stop the SEO cycle.
+  await runDailyReach().catch(() => undefined);
+
   const auto: AutoReport = {
     t: Date.now(),
     score: report.score,
@@ -138,6 +143,11 @@ export function startAutopilot(): void {
       const state = await readAutopilotState();
       if (!state || Date.now() >= state.nextDueAt) {
         await runAutopilotCycle();
+      } else if (!(await readReach())) {
+        // Never counted yet, as on the first start after this was added. The
+        // next full cycle may be most of a day away, and the AI reach page and
+        // the status record would stay empty until then.
+        await runDailyReach();
       }
     } catch {
       // Never let the heartbeat take the server down; it tries again next tick.

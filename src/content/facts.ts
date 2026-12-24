@@ -148,6 +148,17 @@ export const FACTS: Fact[] = [
     internal: "src/content/supported-sites.ts",
   },
   {
+    id: "status-method",
+    group: "sites",
+    statement:
+      "The status page rates each major site from the link checks visitors ran in the last 7 days. A site needs at least 20 checks to get a status. Failures caused by the link, such as private, removed, age restricted or non video links, are never counted against a site.",
+    source: "https://pasteandsave.com/status",
+    scope: "The status page and its JSON",
+    verified: FACTS_VERIFIED,
+    refresh: "When the thresholds or the failure classes change",
+    internal: "src/lib/platform-health.ts",
+  },
+  {
     id: "sticker-what",
     group: "stickers",
     statement:
@@ -226,6 +237,30 @@ export const FACTS: Fact[] = [
 /** Details that change faster than a page can be republished: read them live instead. */
 export const LIVE_SOURCES: { id: string; url: string; answers: string; shape: string }[] = [
   {
+    id: "platform-status",
+    url: "https://pasteandsave.com/api/status",
+    answers: "Whether downloads are working for each major site right now, from the last 7 days of real link checks.",
+    shape: "JSON: a platforms list with state, successRate7d, checks7d and lastSuccessAt for each site.",
+  },
+  {
+    id: "facts-json",
+    url: "https://pasteandsave.com/api/facts",
+    answers: "The checked facts with their sources, dates and open questions.",
+    shape: "JSON: facts, openQuestions and liveSources. Add ?topic= to read one topic.",
+  },
+  {
+    id: "mcp",
+    url: "https://pasteandsave.com/mcp",
+    answers: "Read only tools: facts, whether a site is supported, whether downloads work, the sticker bot, and the Markdown of any page.",
+    shape: "MCP over Streamable HTTP (2026-07-28 and the older initialize handshake). Send JSON-RPC by POST.",
+  },
+  {
+    id: "openapi",
+    url: "https://pasteandsave.com/openapi.json",
+    answers: "A description of the public JSON endpoints, for tools that import OpenAPI.",
+    shape: "OpenAPI 3.1 JSON.",
+  },
+  {
     id: "sticker-bot",
     url: "https://pasteandsave.com/api/sticker/status",
     answers: "Whether the WhatsApp bot that sends finished stickers is online right now.",
@@ -268,3 +303,34 @@ export const NEXT_STEP = {
   label: "Paste a public video link into the box on the home page",
   url: "https://pasteandsave.com/",
 };
+
+/**
+ * The facts as a program should read them: the public fields only, optionally
+ * for one topic, with every open conflict attached so a reader is never handed
+ * a disputed claim without the warning. Shared by /api/facts and the MCP tool.
+ */
+export function factsPayload(topic?: string) {
+  const groups = FACT_GROUPS.map((g) => g.key as string);
+  const only = topic && topic !== "all" ? topic : null;
+  if (only && !groups.includes(only)) return null;
+  return {
+    verified: FACTS_VERIFIED,
+    topics: groups,
+    facts: FACTS.filter((f) => !only || f.group === only).map((f) => ({
+      id: f.id,
+      topic: f.group,
+      statement: f.statement,
+      source: f.source,
+      scope: f.scope,
+      verified: f.verified,
+      recheckWhen: f.refresh,
+    })),
+    openQuestions: CONFLICTS.filter((c) => c.status === "open").map((c) => ({
+      id: c.id,
+      claim: c.claim,
+      found: c.found,
+      needed: c.needed,
+    })),
+    liveSources: LIVE_SOURCES.map((l) => ({ id: l.id, url: l.url, answers: l.answers })),
+  };
+}

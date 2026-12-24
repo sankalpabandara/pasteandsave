@@ -3,6 +3,8 @@ import type { NextRequest } from "next/server";
 import { adPolicy } from "@/lib/ad-policy";
 import { countryOf } from "@/lib/geoip";
 import { clientIp } from "@/lib/rate-limit";
+import { classifyBot } from "@/lib/ai-reach";
+import { logCrawl } from "@/lib/crawl-log";
 import { pageWithAgentView } from "@/lib/agent-view";
 import { isVerifiedAutoAgent, warmAgentLists } from "@/lib/agent-ips";
 import { agentPath, negotiate } from "@/lib/negotiate";
@@ -126,6 +128,21 @@ export function proxy(request: NextRequest) {
         redirect.cookies.set(LANG_COOKIE, locale, { path: "/", maxAge: YEAR_SECONDS, sameSite: "lax" });
       }
       return redirect;
+    }
+  }
+
+  // Which assistants and search engines read which pages. Only real pages are
+  // written down, so a bot name on a made up address fills nothing, and only
+  // the bot's name and the path are kept.
+  if (isDocumentRead(request) && (url.pathname.startsWith("/agent") || pageWithAgentView(url.pathname))) {
+    const bot = classifyBot(request.headers.get("user-agent"));
+    if (bot) {
+      void logCrawl({
+        bot: bot.name,
+        kind: bot.kind,
+        path: url.pathname.slice(0, 120),
+        md: url.pathname.startsWith("/agent") || /markdown/i.test(request.headers.get("accept") ?? ""),
+      });
     }
   }
 

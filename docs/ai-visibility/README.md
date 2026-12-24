@@ -5,17 +5,24 @@ folder; the brief left the target blank and this was the open project).
 
 ## Where things stand
 
-* **Live: nothing.** Nothing was committed, pushed or deployed. The change
-  exists only in this working copy.
-* **Passed in a local production build:** 45 of 45 new tests (unit, the full
-  request matrix, the verified agent path), 347 of 347 existing tests, 49 of 49
-  security checks, TypeScript clean, ESLint 0 errors. Details in
+* **Live:** the agent view (everything in the table below), pushed as commit
+  `8e386d2` and deployed on 2026-12-11 at 08:02 (log line "deployed 8e386d26
+  and healthy"). Checked on the live site: `/agent` and the pages under it
+  return Markdown, `Accept: text/markdown` works, `application/pdf` gets 406,
+  normal pages are unchanged, `robots.txt` carries the new allow line.
+* **Live since 2026-12-25, on the owner's word:** the level 2 batch: status
+  page, facts JSON, OpenAPI file, tool server, crawler log, AI reach admin page
+  and daily question inbox. See [reach-system.md](reach-system.md). The weekly
+  measurement command is in the repo too, but nothing runs it.
+* **Passed in a local production build before that push:** every test file, 49
+  of 49 security checks, TypeScript clean, ESLint 0 errors. Details in
   [tests.md](tests.md).
-* **Needs the owner:** permission to push (a push to `main` auto deploys),
-  three wording decisions, three nginx lines, and a person at an authorised
-  search session to run the first measurement wave.
-* **Unmeasured:** every visibility number. No search enabled assistant was
-  run. The fresh session comprehension test was not run.
+* **Needs the owner:** three wording decisions, nginx changes, the decision on
+  the weekly measurement (it costs about $13 to $15 a month), and directory
+  listings for the tool server.
+* **Unmeasured:** every visibility number. The weekly measurement has never
+  been run for real. No search enabled assistant was run. The fresh session
+  comprehension test was not run.
 
 ## Feasibility verdict
 
@@ -87,6 +94,7 @@ New: `src/lib/negotiate.ts`, `src/lib/agent-ips.ts`, `src/lib/agent-view.ts`,
 | [answers-and-review.md](answers-and-review.md) | 5 |
 | [tests.md](tests.md) | 6 |
 | [measurement.md](measurement.md) (also the rollback) | 7 |
+| [reach-system.md](reach-system.md) (status, tool server, inbox, weekly measurement, cost quote) | level 2 |
 
 ## Things worth knowing before deploying
 

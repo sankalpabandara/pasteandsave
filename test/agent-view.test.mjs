@@ -295,7 +295,7 @@ test("the live status link is the real route and is allowed in robots.txt", () =
   const live = LIVE_SOURCES.find((l) => l.id === "sticker-bot");
   assert.equal(live.url, "https://pasteandsave.com/api/sticker/status");
   assert.ok(fs.existsSync(path.join(process.cwd(), "src/app/api/sticker/status/route.ts")));
-  assert.match(read("src/app/robots.ts"), /allow: \["\/", "\/api\/sticker\/status"\]/);
+  assert.match(read("src/app/robots.ts"), /allow: \["\/", "\/api\/sticker\/status", "\/api\/status", "\/api\/facts"\]/);
 });
 
 // ---------------------------------------------------------------------------

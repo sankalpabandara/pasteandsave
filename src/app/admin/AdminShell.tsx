@@ -12,6 +12,7 @@ const PAGES = [
   { key: "connections", href: "/admin/connections", label: "Connections", dated: true },
   { key: "failures", href: "/admin/failures", label: "Failures", dated: true },
   { key: "search", href: "/admin/seo", label: "Search", dated: false },
+  { key: "reach", href: "/admin/reach", label: "AI reach", dated: false },
   { key: "ads", href: "/admin/ads", label: "Ads", dated: false },
 ] as const;
 

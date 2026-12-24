@@ -70,9 +70,12 @@ Fill the right hand column as the days pass.
 
 ## Honest limits of this plan
 
-* It measures assistants as a user would meet them, so it needs a person or an
-  authorised session to run it. It cannot be automated with the tools used
-  here.
+* The hand run waves measure assistants as a user would meet them, so they need
+  a person or an authorised session. A weekly command now exists that asks two
+  assistant APIs with search on (`ops/measure-ai-visibility.mjs`, see
+  [reach-system.md](reach-system.md)). It is a stand in for the apps, costs
+  about $13 to $15 a month, has never been run for real, and its series must
+  be kept apart from the hand run waves.
 * Three runs of each question is a small sample. The result of one wave can
   say "no detectable change". It cannot say "no effect".
 * It tells nothing about Google's AI features beyond what Search Console

@@ -31,6 +31,45 @@ $env:AUTO_URL = "http://127.0.0.1:3021"; node --test test/agent-view.test.mjs
 | `tsc --noEmit` | clean |
 | ESLint on `src` and `test` | 0 errors, 2 warnings (both already there, in `audio-sticker.test.mjs`) |
 
+## Level 2 batch (status, tool server, inbox, measurement)
+
+Run on 2026-12-11 against a production build of the working copy, on port
+3020, with `BASE_URL` set. Run again on 2026-12-25 before the push, see below.
+
+| Suite | Result |
+| --- | --- |
+| `test/agent-view.test.mjs` (live, no verified agent server) | 43 passed, 0 failed, 2 skipped |
+| `test/status.test.mjs` | 25 passed |
+| `test/mcp.test.mjs` (the tool server, the OpenAPI file and the facts JSON, unit and live) | 31 passed |
+| `test/ai-reach.test.mjs` | 25 passed |
+| `test/ai-visibility.test.mjs` | 23 passed |
+| All other test files | 347 passed |
+| `node test/security.test.mjs` against the build | 49 passed (run on a fresh server: the in memory rate limiter had already refused some of its requests after several other suites from the same address) |
+| `tsc --noEmit`, ESLint on `src` and `test` | clean, 0 errors (the same 2 warnings as before) |
+
+Checked by hand as well: the crawler log wrote 4 lines for 9 requests (real
+pages only, no query string, nothing for a made up path, `/.env`, the API, a
+person or a POST), and the admin page loads on a phone width, refuses a
+request with no session, and records an approval.
+
+### Before the push, 2026-12-25
+
+A production build on port 3026 in its own folder, with a copy of the server's
+page view and link check log (no addresses in it).
+
+| Suite | Result |
+| --- | --- |
+| `test/status.test.mjs`, live | 26 passed |
+| `test/mcp.test.mjs`, live | 31 passed |
+| `test/agent-view.test.mjs`, live | 43 passed, 2 skipped (they need the verified agent server) |
+| `test/ai-reach.test.mjs`, live | 26 passed |
+| `node test/security.test.mjs` | 49 passed |
+| Every test file, no server | 599 tests, 571 passed, 28 skipped, 0 failed |
+| `tsc --noEmit`, ESLint on `src`, `test` and `ops` | clean, 0 errors |
+
+With `NEXT_PUBLIC_SITE_URL` set to a local address ten of the live checks fail,
+because they compare links with the real site address. Set it to the real one.
+
 ## What each part proves
 
 **Accept matrix** (RFC 9110 section 12.5.1), unit and live:

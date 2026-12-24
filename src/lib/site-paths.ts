@@ -12,6 +12,8 @@ export function sitePaths(toolSlugs: string[], postSlugs: string[]): string[] {
     "/blog",
     ...postSlugs.map((slug) => `/blog/${slug}`),
     "/extension",
+    "/supported-sites",
+    "/status",
     "/terms",
     "/privacy",
   ];
