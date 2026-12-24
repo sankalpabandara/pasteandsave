@@ -36,7 +36,7 @@ MAX_TRIES="${WARP_ROTATE_TRIES:-8}"
 # The same public video the yt-dlp self-test uses. It was one of the ones
 # refused while the address was flagged, so it is a fair test.
 TEST_URL="${WARP_TEST_URL:-https://www.youtube.com/watch?v=jNQXAC9IVRw}"
-LOCK="/tmp/pasteandsave-warp-rotate.lock"
+LOCK="${WARP_ROTATE_LOCK:-/tmp/pasteandsave-warp-rotate.lock}"
 W=(warp-cli --accept-tos)
 
 LOG="${WARP_ROTATE_LOG:-/var/log/pasteandsave-warp.log}"
@@ -67,6 +67,11 @@ say() {
 
 # shellcheck source=/dev/null
 . "$(dirname "$0")/lib-alert.sh"
+# A visitor waits 90 seconds at most, so --now neither stands in the queue for
+# long nor asks twice.
+[ "$now_mode" = 1 ] && { WARP_REG_QUEUE=10; WARP_REG_TRIES=1; }
+# shellcheck source=/dev/null
+. "$(dirname "$0")/lib-warp.sh"
 
 exec 9>"$LOCK"
 if [ "$now_mode" = 1 ]; then
@@ -92,17 +97,6 @@ case "$proxy" in
 esac
 port="${proxy##*:}"
 port="${port%%/*}"
-
-# Creating a registration can fail on its own, and by then the old one is
-# already gone, which leaves WARP with nothing at all. That happened once
-# while this was being tested. So it is asked for a few times.
-register() {
-  for _ in 1 2 3; do
-    "${W[@]}" registration new >/dev/null 2>&1 && return 0
-    sleep 10
-  done
-  return 1
-}
 
 # Output is captured first and tested afterwards, never piped into grep -q.
 # grep -q stops reading at the first match, the command writing to it then
@@ -164,7 +158,7 @@ repair_warp() {
   local status
   status="$(warp_says status)"
   case "${status,,}" in
-    *"registration missing"* | *"missing registration"*) register || return 1 ;;
+    *"registration missing"* | *"missing registration"*) warp_register missing "${W[@]}" || return 1 ;;
   esac
   if [[ "$(warp_says settings)" != *"WarpProxy on port $port"* ]]; then
     "${W[@]}" mode proxy >/dev/null 2>&1
@@ -255,6 +249,14 @@ exit_address() {
   echo unknown
 }
 
+# Has warp-pool.sh test this exit on its next run. It used to find out only
+# when the exit's rest was over, so an address that worked sat unused for up to
+# half an hour, and was often refused by the time anyone looked.
+SUSPECT_DIR="${WARP_POOL_SUSPECT_DIR:-/var/lib/pasteandsave/warp-pool-suspect}"
+tell_pool() {
+  mkdir -p "$SUSPECT_DIR" 2>/dev/null && touch "$SUSPECT_DIR/host" 2>/dev/null
+}
+
 old="$(exit_address)"
 if [ "$now_mode" = 1 ]; then
   # The site has just been refused twice over, by two different player
@@ -291,15 +293,19 @@ for _ in $(seq 1 "$wait_rounds"); do
   sleep 5
 done
 
-swap_registration() {
-  "${W[@]}" registration delete >/dev/null 2>&1
-  register || return 1
-  bring_up
-}
-
 mkdir -p "$(dirname "$STATE")"
 for try in $(seq 1 "$MAX_TRIES"); do
-  if ! swap_registration; then
+  # In the pause after Cloudflare turned a request down, WARP keeps the
+  # address it has, and a visitor is not made to wait the pause out.
+  if [ "$now_mode" = 1 ] && [ "$(warp_reg_wait)" -gt "$WARP_REG_GAP" ]; then
+    say "Cloudflare asked for a pause, not swapping now"
+    exit 1
+  fi
+  if ! warp_register replace "${W[@]}"; then
+    say "swap $try: Cloudflare gives no new registration now, stopping here"
+    break
+  fi
+  if ! bring_up; then
     say "swap $try: WARP did not reconnect"
     sleep 3
     continue
@@ -308,6 +314,7 @@ for try in $(seq 1 "$MAX_TRIES"); do
   if youtube_answers; then
     date +%s >"$STATE"
     rm -f "$FLAG"
+    tell_pool
     say "swapped WARP registration ($old -> $new), YouTube answers again$([ "$now_mode" = 1 ] && echo ', for a visitor')"
     exit 0
   fi
@@ -319,5 +326,5 @@ done
 # instead of hammering Cloudflare every minute; the note stays, so it is retried.
 date +%s >"$STATE"
 send_alert "WARP rotation failed" \
-  "Swapped the WARP registration $MAX_TRIES times and YouTube still refuses every new address. YouTube downloads will fail until this clears. The script retries every $((MIN_GAP / 60)) minutes on its own."
+  "YouTube refuses the server's main WARP address, and $try tries did not find one it accepts. YouTube downloads use the other exits and Tor meanwhile. The script retries every $((MIN_GAP / 60)) minutes on its own."
 exit 1

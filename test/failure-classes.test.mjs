@@ -347,6 +347,26 @@ test("this week's unread failures get their own answers", () => {
   assert.equal(code(WEEK.pin404), "MEDIA_REMOVED");
 });
 
+// From the server log, 2026-12-18 to 2026-12-24.
+test("links that are cut short, not shown yet or for members get their own answers", () => {
+  const cut = "ERROR: [youtube:truncated_id] 2MDNq-pl8: Incomplete YouTube ID 2MDNq-pl8. URL https://www.youtube.com/watch?v=2MDNq-pl8 looks truncated.";
+  const premiere = "ERROR: [youtube] abcdefghijk: Premieres in 10 hours";
+  const soon = "ERROR: [youtube] abcdefghijk: This live event will begin in 3 hours.";
+  const music = "ERROR: [youtube] abcdefghijk: This video is only available to Music Premium members";
+  const channel = "ERROR: [youtube] abcdefghijk: Join this channel to get access to members-only content like this video, and other exclusive perks.";
+  const code = (m) => userFacingError(new Error(m)).code;
+  assert.equal(code(cut), "LINK_CUT_SHORT");
+  assert.equal(code(premiere), "NOT_STARTED");
+  assert.equal(code(soon), "NOT_STARTED");
+  assert.equal(code(music), "MEMBERS_ONLY");
+  assert.equal(code(channel), "MEMBERS_ONLY");
+  assert.equal(code("ERROR: [bbc.co.uk] m0035zjr: bbc.co.uk returned error: geolocation"), "GEO_BLOCKED");
+  // No other address would be told anything else, so none is asked.
+  const worthProxyRetry = lift("worthProxyRetry");
+  for (const m of [cut, premiere, soon, music, channel]) assert.equal(worthProxyRetry(m), false, m);
+  assert.equal(worthProxyRetry("ERROR: [youtube] abcdefghijk: HTTP Error 403: Forbidden"), true);
+});
+
 test("the cookies hint does not take over answers that already had one", () => {
   const code = (m) => userFacingError(new Error(m)).code;
   // Private and age gated videos carry the same hint.

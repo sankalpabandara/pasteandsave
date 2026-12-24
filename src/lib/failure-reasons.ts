@@ -83,6 +83,9 @@ const REASONS: Record<string, Reason> = {
   EMBED_ONLY: { label: "Plays only on its own page", side: "link", note: "The owner limited where it can play." },
   DRM_PROTECTED: { label: "Copy protected", side: "link", note: "Locked by the site. We do not unlock these." },
   LIVE_NOW: { label: "Still live", side: "link", note: "It can be saved once the stream has ended." },
+  NOT_STARTED: { label: "Not shown yet", side: "link", note: "A premiere or a live stream that has not started." },
+  MEMBERS_ONLY: { label: "For paying members only", side: "link", note: "YouTube Music Premium, or members of one channel." },
+  LINK_CUT_SHORT: { label: "The link was cut short", side: "link", note: "Part of it was lost when it was copied." },
   SHARE_LINK_DEAD: { label: "The share link no longer works", side: "link", note: "It leads nowhere now." },
 
   // Downloads that started and did not finish.

@@ -58,13 +58,15 @@ WANT_HEALTHY="${WARP_POOL_WANT_HEALTHY:-3}"
 REST_SHORT="${WARP_POOL_REST_SHORT:-600}"
 REST_LONG="${WARP_POOL_REST_LONG:-1800}"
 TEST_URL="${WARP_TEST_URL:-https://www.youtube.com/watch?v=jNQXAC9IVRw}"
-LOCK="/tmp/pasteandsave-warp-pool.lock"
+LOCK="${WARP_POOL_LOCK:-/tmp/pasteandsave-warp-pool.lock}"
 
 stamp() { date "+%Y-%m-%d %H:%M:%S"; }
 say() { echo "$(stamp) $*"; }
 
 # shellcheck source=/dev/null
 . "$(dirname "$0")/lib-alert.sh"
+# shellcheck source=/dev/null
+. "$(dirname "$0")/lib-warp.sh"
 
 exec 9>"$LOCK"
 flock -n 9 || exit 0
@@ -124,9 +126,20 @@ block_of() {
   esac
 }
 
-# State per exit: "<healthy|down> <checked epoch> <exit address>".
+# State per exit: "<healthy|down> <checked epoch> <exit address> <why it is down>".
 read_state() { cat "$STATE_DIR/$1" 2>/dev/null || echo "down 0 unknown"; }
-write_state() { printf '%s %s %s\n' "$2" "$(date +%s)" "$3" >"$STATE_DIR/$1"; }
+write_state() { printf '%s %s %s %s\n' "$2" "$(date +%s)" "$3" "${4:-}" >"$STATE_DIR/$1"; }
+
+# why_down <test result> <exit address>, in the words the admin panel reads.
+# An exit with no connection used to be shown as refused by YouTube, with the
+# address it had before.
+why_down() {
+  case "$1" in
+    1) echo refused ;;
+    3) echo slow ;;
+    *) if [ "$2" = unknown ]; then echo offline; else echo noanswer; fi ;;
+  esac
+}
 
 # Seconds a down exit should wait, given how many others are working.
 rest_for() {
@@ -145,12 +158,12 @@ rest_for() {
 # shares one IPv4 address and differs only in IPv6, so a site that judges by
 # block would see two exits in one block as one visitor.
 block_taken() {
-  local self="$1" block="$2" f status checked addr
+  local self="$1" block="$2" f status checked addr why
   if [ -z "$block" ] || [ "$block" = unknown ]; then return 1; fi
   for f in "$STATE_DIR"/*; do
     [ -f "$f" ] || continue
     [ "$(basename "$f")" = "$self" ] && continue
-    read -r status checked addr <"$f"
+    read -r status checked addr why <"$f"
     if [ "$status" = healthy ] && [ "$(block_of "$addr")" = "$block" ]; then return 0; fi
   done
   return 1
@@ -188,7 +201,7 @@ ensure_container() {
     --cap-add NET_ADMIN --sysctl net.ipv6.conf.all.disable_ipv6=0 \
     -p "127.0.0.1:$port:41000" "$IMAGE:latest" >/dev/null 2>&1; then
     say "$name started on port $port"
-    write_state "$name" down unknown
+    write_state "$name" down unknown offline
     # A new container is tested on this run.
     touch "$SUSPECT_DIR/$name"
   else
@@ -196,20 +209,42 @@ ensure_container() {
   fi
 }
 
-new_registration() {
-  docker exec "$1" sh -c 'warp-cli --accept-tos registration delete >/dev/null 2>&1;
-    warp-cli --accept-tos registration new >/dev/null 2>&1 &&
-    warp-cli --accept-tos mode proxy >/dev/null 2>&1 &&
+in_exit() { docker exec "$1" warp-cli --accept-tos "${@:2}"; }
+
+connect_exit() {
+  docker exec "$1" sh -c 'warp-cli --accept-tos mode proxy >/dev/null 2>&1 &&
     warp-cli --accept-tos proxy port 40000 >/dev/null 2>&1 &&
     warp-cli --accept-tos connect >/dev/null 2>&1'
+}
+
+new_registration() {
+  warp_register replace in_exit "$1" && connect_exit "$1"
+}
+
+# Puts back an exit that has no registration. It cannot connect, and neither a
+# rest nor a restart changes that. It is only connected again here, and tested
+# when its turn comes.
+restore_registration() {
+  local name="$1" proxy="$2" status checked addr why
+  warp_unregistered in_exit "$name" || return 0
+  read -r status checked addr why <<<"$(read_state "$name")"
+  if warp_register missing in_exit "$name" && connect_exit "$name"; then
+    # The address it had went with the old registration.
+    addr="$(exit_address "$proxy")"
+    printf 'down %s %s untested\n' "$checked" "$addr" >"$STATE_DIR/$name"
+    say "$name had no registration, it has one again ($addr)"
+  else
+    printf 'down %s unknown offline\n' "$checked" >"$STATE_DIR/$name"
+    say "$name has no registration and Cloudflare gives none now, trying again next time"
+  fi
 }
 
 # --- checking one exit -------------------------------------------------------
 
 check() {
-  local name="$1" proxy="$2" kind="$3" state status checked addr since result
+  local name="$1" proxy="$2" kind="$3" state status checked addr why since result
   state="$(read_state "$name")"
-  read -r status checked addr <<<"$state"
+  read -r status checked addr why <<<"$state"
   since=$(( $(date +%s) - checked ))
   if [ ! -f "$SUSPECT_DIR/$name" ]; then
     if [ "$status" = healthy ]; then
@@ -256,8 +291,9 @@ check() {
       ;;
     *) say "$name ($addr) not answering" ;;
   esac
-  # Out of use straight away, before any repair.
-  write_state "$name" down "$addr"
+  # Out of use straight away, before any repair, which can take minutes.
+  write_state "$name" down "$addr" "$(why_down "$result" "$addr")"
+  publish
 
   if [ "$kind" = host ]; then
     # The server's own WARP belongs to warp-rotate.sh; leave it a note when
@@ -267,12 +303,22 @@ check() {
   fi
 
   if [ "$result" -eq 2 ]; then
-    docker restart "$name" >/dev/null 2>&1
-    sleep 10
+    if warp_unregistered in_exit "$name"; then
+      warp_register missing in_exit "$name" && connect_exit "$name"
+    else
+      docker restart "$name" >/dev/null 2>&1
+      sleep 10
+    fi
   fi
   for try in $(seq 1 "$MAX_SWAPS"); do
     if [ "$result" -eq 1 ] || [ "$result" -eq 3 ] || [ "$result" -eq 4 ] || [ "$try" -gt 1 ]; then
-      new_registration "$name"
+      if ! new_registration "$name"; then
+        # Testing an exit with no connection says nothing, and asking again
+        # now only makes the wait longer.
+        write_state "$name" down unknown offline
+        say "$name could not be given a new registration, resting"
+        return 1
+      fi
     fi
     addr="$(exit_address "$proxy")"
     # Every new address is tested. Skipping those in a block YouTube had
@@ -301,6 +347,7 @@ check() {
     [ "$result" -eq 3 ] && say "$name new address $addr is too slow, trying again"
     sleep 3
   done
+  write_state "$name" down "$addr" "$(why_down "$result" "$addr")"
   say "$name still has no working address after $MAX_SWAPS tries, resting"
   return 1
 }
@@ -309,17 +356,17 @@ check() {
 
 members=()
 publish() {
-  local tmp="$POOL_FILE.tmp" first=1 name proxy status checked addr
+  local tmp="$POOL_FILE.tmp" first=1 entry name proxy status checked addr why
   {
     printf '{"updatedAt":%s,"members":[' "$(date +%s)"
     for entry in "${members[@]}"; do
       name="${entry%%|*}"
       proxy="${entry#*|}"
-      read -r status checked addr <<<"$(read_state "$name")"
+      read -r status checked addr why <<<"$(read_state "$name")"
       [ "$first" = 1 ] || printf ','
       first=0
-      printf '{"name":"%s","proxy":"%s","healthy":%s,"exit":"%s","checkedAt":%s}' \
-        "$name" "$proxy" "$([ "$status" = healthy ] && echo true || echo false)" "$addr" "$checked"
+      printf '{"name":"%s","proxy":"%s","healthy":%s,"exit":"%s","checkedAt":%s,"why":"%s"}' \
+        "$name" "$proxy" "$([ "$status" = healthy ] && echo true || echo false)" "$addr" "$checked" "$why"
     done
     printf ']}\n'
   } >"$tmp" && mv -f "$tmp" "$POOL_FILE"
@@ -336,6 +383,16 @@ ensure_image
 for i in $(seq 1 "$POOL_SIZE"); do
   ensure_container "ps-warp-$i" $((BASE_PORT + i - 1))
   members+=("ps-warp-$i|socks5h://127.0.0.1:$((BASE_PORT + i - 1))")
+done
+publish
+
+# Every exit is connected before any is tested. A test and the swaps after it
+# take minutes, and an exit with no registration need not wait for either.
+for entry in "${members[@]}"; do
+  name="${entry%%|*}"
+  [ "$name" = host ] && continue
+  read -r status _ <<<"$(read_state "$name")"
+  [ "$status" = healthy ] || restore_registration "$name" "${entry#*|}"
 done
 publish
 

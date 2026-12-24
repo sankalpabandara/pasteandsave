@@ -23,6 +23,8 @@ export type PoolMember = {
   healthy: boolean;
   exit?: string;
   checkedAt?: number;
+  /** Why it is out of use: refused, slow, noanswer, offline or untested. */
+  why?: string;
 };
 
 // The manager rewrites the file every minute. One much older than this means
@@ -118,6 +120,31 @@ export function poolReport(now = Date.now()): PoolReport | null {
   } catch {
     return null;
   }
+}
+
+export type ExitState = { kind: "good" | "watch" | "problem"; label: string };
+
+/**
+ * What the admin panel says about an exit. A list written before the manager
+ * gave reasons has only the address to go by.
+ */
+export function exitState(m: PoolMember): ExitState {
+  if (m.healthy) return { kind: "good", label: "Working" };
+  switch (m.why) {
+    case "refused":
+      return { kind: "watch", label: "Connected, refused by YouTube" };
+    case "slow":
+      return { kind: "watch", label: "Connected, too slow" };
+    case "noanswer":
+      return { kind: "watch", label: "Connected, YouTube did not answer" };
+    case "untested":
+      return { kind: "watch", label: "Connected, waiting for its test" };
+    case "offline":
+      return { kind: "problem", label: "Not connected" };
+  }
+  return m.exit && m.exit !== "unknown"
+    ? { kind: "watch", label: "Connected, refused by YouTube" }
+    : { kind: "problem", label: "Not connected" };
 }
 
 /** Exits that passed their last test and have not been refused here lately. */

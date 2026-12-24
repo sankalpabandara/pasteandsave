@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { connectionBytesSince, platformOf } from "@/lib/admin-stats";
 import { agoLabel, dayLabel, hourLabel, weekdayLabel, whenLabel } from "@/lib/day-range";
 import { PROXY_DAILY_MB, budgetDayStart } from "@/lib/proxy-budget";
-import { poolReport } from "@/lib/proxy-pool";
+import { exitState, poolReport } from "@/lib/proxy-pool";
 import { routingReport } from "@/lib/proxy-routing";
 import { serverStatus } from "@/lib/server-status";
 import AdminShell from "../AdminShell";
@@ -150,13 +150,7 @@ export default async function ConnectionsPage({ searchParams }: Props) {
                   <tr key={m.name}>
                     <td>{m.name === "host" ? "Main exit" : m.name.replace(/^ps-warp-/, "Exit ")}</td>
                     <td>
-                      {m.healthy ? (
-                        <State kind="good">Working</State>
-                      ) : m.exit && m.exit !== "unknown" ? (
-                        <State kind="watch">Refused by YouTube</State>
-                      ) : (
-                        <State kind="problem">Not connected</State>
-                      )}
+                      <State kind={exitState(m).kind}>{exitState(m).label}</State>
                     </td>
                     <td className="a-wide text-[var(--a-muted)]" data-wrap>
                       {m.exit && m.exit !== "unknown" ? m.exit : "none"}

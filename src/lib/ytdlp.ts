@@ -367,7 +367,7 @@ export function worthProxyRetry(stderr: string): boolean {
   if (/ERROR: Postprocessing:|unable to obtain file audio codec|\[Eporner\][^\n]*unable to extract hash/i.test(s)) {
     return false;
   }
-  return !/video unavailable|video is unavailable|not made this video available in your country|been removed|has been deleted|no longer available|not available anymore|account.*(terminated|closed|suspended)|removed by the (?:uploader|user)|no suitable extractor|unsupported url|is private|private video|this content isn'?t available|\[wikimedia\.org\][^\n]*unable to extract video info/i.test(
+  return !/\[youtube:truncated_id\]|\[youtube[^\]]*\][^\n]*(?:Premieres in|live event will begin|Music Premium members|members.only)|video unavailable|video is unavailable|not made this video available in your country|been removed|has been deleted|no longer available|not available anymore|account.*(terminated|closed|suspended)|removed by the (?:uploader|user)|no suitable extractor|unsupported url|is private|private video|this content isn'?t available|\[wikimedia\.org\][^\n]*unable to extract video info/i.test(
     s,
   );
 }
@@ -883,6 +883,29 @@ export function userFacingError(err: unknown): {
       code: "LIVE_NOW",
     };
   }
+  // Three answers about the link itself, all told "Couldn't read that link"
+  // until 2026-12-25 and counted as failures of ours.
+  if (/\[youtube:truncated_id\]/i.test(msg)) {
+    return {
+      error: "This YouTube link was cut short when it was copied. Copy the whole link and paste it again.",
+      status: 422,
+      code: "LINK_CUT_SHORT",
+    };
+  }
+  if (/\[youtube[^\]]*\][^\n]*(?:Premieres in|live event will begin)/i.test(msg)) {
+    return {
+      error: "This video hasn't started yet. Paste the link again once it has been shown.",
+      status: 422,
+      code: "NOT_STARTED",
+    };
+  }
+  if (/\[youtube[^\]]*\][^\n]*(?:Music Premium members|members.only)/i.test(msg)) {
+    return {
+      error: "Only paying members of YouTube or of this channel can watch this video, so it can't be downloaded here.",
+      status: 422,
+      code: "MEMBERS_ONLY",
+    };
+  }
   // A document, such as a PDF on Commons (NotMediaError, from the lookup).
   if (/^not media: /i.test(msg)) {
     return {
@@ -1034,7 +1057,7 @@ export function userFacingError(err: unknown): {
   if (
     // Dailymotion answers in the server's language: "Le propriétaire de cette
     // vidéo ne souhaite pas la diffuser dans votre pays".
-    /not available in your (?:country|region|location)|not made this video available in your country|geo.?restrict|blocked it in your country|not available from your location|dans votre pays/i.test(
+    /not available in your (?:country|region|location)|not made this video available in your country|geo.?restrict|returned error: geolocation|blocked it in your country|not available from your location|dans votre pays/i.test(
       msg,
     )
   ) {

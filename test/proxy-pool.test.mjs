@@ -153,3 +153,15 @@ test("a half-written file does not break anything", () => {
   pool.resetPoolMemory();
   assert.equal(pool.pickExit(), undefined);
 });
+
+test("the panel tells an exit with no connection from one YouTube refuses", () => {
+  const label = (m) => pool.exitState({ name: "ps-warp-1", proxy: B, healthy: false, ...m }).label;
+  assert.equal(label({ healthy: true, why: "" }), "Working");
+  assert.equal(label({ why: "refused", exit: "2a09::1" }), "Connected, refused by YouTube");
+  assert.equal(label({ why: "untested", exit: "2a09::1" }), "Connected, waiting for its test");
+  // It still showed the address it had before it lost its registration.
+  assert.equal(label({ why: "offline", exit: "2a09::1" }), "Not connected");
+  // Lists from before the manager gave reasons.
+  assert.equal(label({ exit: "2a09::1" }), "Connected, refused by YouTube");
+  assert.equal(label({ exit: "unknown" }), "Not connected");
+});
