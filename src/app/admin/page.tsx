@@ -98,7 +98,7 @@ export default async function OverviewPage({ searchParams }: Props) {
             {
               label: "Downloads finished",
               value: ended > 0 ? pct(n.finished, ended) : "Not yet known",
-              note: ended > 0 ? `${num(n.finished)} of ${num(ended)}, ${size(n.bytes)} moved` : "counted from the next download on",
+              note: ended > 0 ? `${num(n.finished)} of ${num(ended)}${n.bytes > 0 ? `, ${size(n.bytes)} moved` : ""}` : "counted from the next download on",
             },
           ]}
         />
@@ -408,7 +408,8 @@ function sentence(ev: AnalyticsEvent): { what: string; detail: string; bad?: boo
     return ev.ok
       ? {
           what: `Download finished: ${site}`,
-          detail: [size(movedBytes(ev)), ev.ms ? `in ${duration(ev.ms)}` : "", way].filter(Boolean).join(" "),
+          // A sticker upload fetches nothing, so it has no size to show.
+          detail: [movedBytes(ev) > 0 ? size(movedBytes(ev)) : "", ev.ms ? `in ${duration(ev.ms)}` : "", way].filter(Boolean).join(" "),
         }
       : { what: `Download failed: ${site}`, detail: reasonOf(ev.code).label, bad: isOurs(ev.code) };
   }
