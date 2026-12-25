@@ -34,6 +34,7 @@ export const BOTS: BotRule[] = [
   { name: "Applebot", kind: "search", pattern: /Applebot/i },
   { name: "Googlebot", kind: "search", pattern: /Googlebot/i },
   { name: "Bingbot", kind: "search", pattern: /bingbot/i },
+  { name: "DuckDuckBot", kind: "search", pattern: /DuckDuckBot/i },
 ];
 
 export function classifyBot(userAgent: string | null | undefined): { name: string; kind: BotKind } | null {

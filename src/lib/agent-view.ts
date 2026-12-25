@@ -18,6 +18,7 @@ import { sitePaths } from "@/lib/site-paths";
 import { agentPath } from "@/lib/negotiate";
 import { CODE_MEANING, MIN_CHECKS, STATE_LABEL, type HealthReport, type StatusChange } from "@/lib/platform-health";
 import { formatAgo, formatChecked, pct, toolPageFor } from "@/lib/status-text";
+import { TOOLS_ADDRESS, TOOLS_COPY, TOOLS_PAGE, TOOL_LIST } from "@/content/assistant-tools";
 import {
   CONFLICTS,
   FACTS,
@@ -349,6 +350,51 @@ function supportedSitesDoc(): AgentDoc {
   return { markdown: out.join("\n"), canonicalUrl, locale: "en" };
 }
 
+/** The help page for the assistant tools. */
+function assistantToolsDoc(): AgentDoc {
+  const canonicalUrl = abs(TOOLS_PAGE);
+  const c = TOOLS_COPY;
+  const out: string[] = [
+    head(c.heading, canonicalUrl, "en"),
+    ...c.intro.flatMap((p) => [p, ""]),
+    `To save a video, paste its link on the home page: ${abs("/")}`,
+    "",
+    "## The address",
+    "",
+    TOOLS_ADDRESS,
+    "",
+    c.address,
+    "",
+    "## How to add it to Claude",
+    "",
+    ...c.claudeSteps.map((s, i) => `${i + 1}. ${s}`),
+    "",
+    c.claudeNote,
+    "",
+    c.others,
+    "",
+    "## What you can ask",
+    "",
+    ...TOOL_LIST.flatMap((t) => [`### ${t.ask}`, "", t.description, "", `Tool name: ${t.name}`, ""]),
+    "## Limits",
+    "",
+    ...c.limits.map((l) => `* ${l}`),
+    "",
+    "## What we keep",
+    "",
+    ...c.privacy.flatMap((p) => [p, ""]),
+    `Privacy policy: ${abs("/privacy")}`,
+    "",
+    "## If something goes wrong",
+    "",
+    ...c.problems.map((p) => `* ${p.sign}. ${p.fix}`),
+    "",
+    `For anything else, including a security problem, the contact address is on the privacy page: ${abs("/privacy")}#contact`,
+    "",
+  ];
+  return { markdown: out.join("\n"), canonicalUrl, locale: "en" };
+}
+
 /** The facts record on its own page. It has no human twin, so it names none. */
 function factsDoc(): AgentDoc {
   const out: string[] = [
@@ -471,6 +517,7 @@ export function agentDocFor(pagePath: string): AgentDoc | null {
   if (STICKER_PATHS.includes(rest)) return stickerDoc(rest);
   if (rest === "/blog") return blogIndexDoc();
   if (rest === "/supported-sites") return supportedSitesDoc();
+  if (rest === TOOLS_PAGE) return assistantToolsDoc();
   if (rest.startsWith("/blog/")) return postDoc(rest.slice("/blog/".length));
   return toolDoc(rest.slice(1), locale);
 }

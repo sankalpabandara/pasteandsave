@@ -22,7 +22,9 @@ const CHANGED = {
   // The day the page was added. Its numbers move every day, but this date is only
   // for what the page is: change it when the page's wording or method changes.
   status: new Date("2026-12-24T00:00:00Z"),
-  legal: new Date("2026-11-25T00:00:00Z"),
+  assistantTools: new Date("2026-12-24T00:00:00Z"),
+  terms: new Date("2026-11-25T00:00:00Z"),
+  privacy: new Date("2026-12-24T00:00:00Z"),
 };
 
 /** Every language's address for a translated page, so each is listed and linked to the others. */
@@ -63,8 +65,9 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: "/extension", priority: 0.8, changeFrequency: "monthly", lastModified: CHANGED.extension },
     { path: "/supported-sites", priority: 0.8, changeFrequency: "monthly", lastModified: CHANGED.supportedSites },
     { path: "/status", priority: 0.6, changeFrequency: "daily", lastModified: CHANGED.status },
-    { path: "/terms", priority: 0.2, changeFrequency: "yearly", lastModified: CHANGED.legal },
-    { path: "/privacy", priority: 0.2, changeFrequency: "yearly", lastModified: CHANGED.legal },
+    { path: "/assistant-tools", priority: 0.4, changeFrequency: "monthly", lastModified: CHANGED.assistantTools },
+    { path: "/terms", priority: 0.2, changeFrequency: "yearly", lastModified: CHANGED.terms },
+    { path: "/privacy", priority: 0.2, changeFrequency: "yearly", lastModified: CHANGED.privacy },
   ];
 
   return pages.flatMap(({ path, priority, changeFrequency, lastModified, images }) => {

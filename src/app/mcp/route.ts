@@ -1,3 +1,4 @@
+import { TOOLS_PER_MINUTE } from "@/content/assistant-tools";
 import { handleMcp, MAX_BODY_BYTES } from "@/lib/mcp";
 import { buildMcpServer } from "@/lib/mcp-tools";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
@@ -26,7 +27,7 @@ async function answer(request: Request): Promise<Response> {
       { status: 413, headers: { "Cache-Control": "no-store", ...corsFor(origin) } },
     );
   }
-  if (request.method === "POST" && !rateLimit(`mcp:${clientIp(request)}`, 120, 60_000)) {
+  if (request.method === "POST" && !rateLimit(`mcp:${clientIp(request)}`, TOOLS_PER_MINUTE, 60_000)) {
     return Response.json(
       { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Too many requests. Try again in a minute." } },
       { status: 429, headers: { "Retry-After": "60", "Cache-Control": "no-store", ...corsFor(origin) } },

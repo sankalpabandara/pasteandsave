@@ -168,7 +168,7 @@ sample: read a change as real only above about 15 points.
 | 1 | Done 2026-12-25: this batch is pushed | |
 | 2 | Decide whether the weekly measurement should run, with which keys, and install a timer only after the probe has measured the real cost | It spends money |
 | 3 | Add `$host` to nginx's `log_format` and `proxy_set_header X-Agent-View "";` | Separates the two sites in the log, and stops a client from forging the agent header |
-| 4 | Submit `/mcp` to the official MCP registry, the Claude connector directory and the ChatGPT apps directory | Directories are how assistants find tool servers. OpenAI's needs identity verification. Current requirements were not all confirmed |
+| 4 | Submit `/mcp` to the official MCP registry, the Claude connector directory and the ChatGPT directory | Directories are how assistants find tool servers. Everything is prepared in [listings](listings/README.md): files, text to paste, rules and what only the owner can do. Nothing has been submitted |
 | 5 | Settle the three wording conflicts (`no-limits-wording`, `sticker-delivery`, `sound-sticker-rollout`) | The agent view repeats nothing it cannot support |
 | 6 | Read the question inbox weekly and approve what is useful | Nothing publishes from it |
 | 7 | Turn on Bing Webmaster Tools' AI Performance report (free, manual) | It shows when Copilot cites the site. No click data |

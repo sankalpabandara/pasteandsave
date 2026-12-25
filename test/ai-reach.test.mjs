@@ -36,6 +36,7 @@ test("bots are told apart by what the vendor says they are for", () => {
 
 test("a person's browser and an empty header are not bots", () => {
   assert.equal(classifyBot("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Safari/604.1"), null);
+  assert.equal(classifyBot("DuckDuckBot/1.0; (+http://duckduckgo.com/duckduckbot.html)")?.name, "DuckDuckBot");
   assert.equal(classifyBot(""), null);
   assert.equal(classifyBot(null), null);
   assert.equal(classifyBot(undefined), null);

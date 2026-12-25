@@ -294,7 +294,7 @@ test("the endpoint is rate limited and reads no body that is declared too big", 
 
 test("tool text follows the site's writing rules", () => {
   const BANNED = /\b(seamless|robust|leverage|elevate|unlock|empower|streamline|cutting.edge|revolutionis|delve|tapestry|game.changer)/i;
-  const strings = [...toolsSource.matchAll(/(?:title|description|instructions):\s*\n?\s*"([^"]+)"/g)].map((m) => m[1]);
+  const strings = [...(toolsSource + read("src/content/assistant-tools.ts")).matchAll(/(?:title|description|instructions|TOOLS_INSTRUCTIONS)(?::| =)\s*\n?\s*"([^"]+)"/g)].map((m) => m[1]);
   assert.ok(strings.length >= 10, "found the tool text");
   for (const s of strings) {
     assert.ok(!/[–—]/.test(s) && !/ - /.test(s), `dash in: ${s.slice(0, 50)}`);

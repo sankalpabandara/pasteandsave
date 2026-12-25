@@ -151,6 +151,10 @@ export default async function StatusPage() {
             <Link href="/api/status" prefetch={false} className="underline">
               JSON
             </Link>
+            , and an assistant can look them up with{" "}
+            <Link href="/assistant-tools" className="underline">
+              our tools for assistants
+            </Link>
             .
           </p>
         </section>

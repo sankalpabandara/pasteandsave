@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import JsonLd from "@/components/JsonLd";
+import Link from "next/link";
+import { TOOLS_PAGE } from "@/content/assistant-tools";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -11,17 +13,19 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
 };
 
-const LAST_UPDATED = "November 25, 2026";
+const LAST_UPDATED = "December 25, 2026";
 
 function Section({
   title,
+  id,
   children,
 }: {
   title: string;
+  id?: string;
   children: React.ReactNode;
 }) {
   return (
-    <section className="mt-8">
+    <section id={id} className="mt-8">
       <h2 className="text-lg font-semibold text-neutral-900 dark:text-white">
         {title}
       </h2>
@@ -145,6 +149,28 @@ export default function PrivacyPage() {
           </p>
         </Section>
 
+        <Section title="Tools for AI assistants">
+          <p>
+            Assistants such as Claude can ask this site questions through{" "}
+            <Link href={TOOLS_PAGE} className="underline">
+              our tools for assistants
+            </Link>
+            . The tools give out public information only: facts about the
+            service, which sites are supported, whether downloads are working
+            and the text of our pages.
+          </p>
+          <p>
+            The assistant sends us the question it puts to the tool, such as
+            the name of a website. We do not receive your name, your account or
+            the rest of your chat. The question is answered and not written
+            down. The server log keeps the time, the internet address the
+            request came from, which is often the assistant&apos;s and not
+            yours, and the name of the program that asked. We use those lines
+            to keep the service running, we do not share or sell them, and they
+            are deleted after about two weeks.
+          </p>
+        </Section>
+
         <Section title="Cookies and local storage">
           <p>
             We do not use tracking cookies. Your browser stores a small amount
@@ -185,6 +211,7 @@ export default function PrivacyPage() {
             <li>Submitted links: cached in memory for about ten minutes.</li>
             <li>Downloaded files: deleted after delivery, within fifteen minutes at most.</li>
             <li>Server and error logs: kept for operating the service.</li>
+            <li>Questions from AI assistants: answered and not stored.</li>
             <li>Accounts, download history, payment details: none, because there are none.</li>
           </ul>
         </Section>
@@ -213,7 +240,7 @@ export default function PrivacyPage() {
           </p>
         </Section>
 
-        <Section title="Contact">
+        <Section title="Contact" id="contact">
           <p>
             For any privacy question, or a request about the handling of your
             data, contact us at{" "}

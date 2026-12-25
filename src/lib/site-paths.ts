@@ -14,6 +14,7 @@ export function sitePaths(toolSlugs: string[], postSlugs: string[]): string[] {
     "/extension",
     "/supported-sites",
     "/status",
+    "/assistant-tools",
     "/terms",
     "/privacy",
   ];

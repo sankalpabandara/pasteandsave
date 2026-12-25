@@ -1,0 +1,88 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "pasteandsave",
+  "version": "1.0.1",
+  "description": "Check which sites PasteAndSave supports, whether its downloads are working now, and what its limits are.",
+  "author": { "name": "PasteAndSave", "url": "https://pasteandsave.com" },
+  "homepage": "https://pasteandsave.com/assistant-tools",
+  "keywords": ["pasteandsave", "supported sites", "service status", "help"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "PasteAndSave",
+        "shortDescription": "Check sites and live status",
+        "longDescription": "PasteAndSave is a website that saves a public video from a link you paste. This plugin answers questions about it. It can check whether a site is on the supported list, whether downloads are working for the main sites today, what the limits are, and whether the WhatsApp sticker bot is online. It can also read the guides on pasteandsave.com and link to the page each answer comes from.\n\nIt is for people who use PasteAndSave and want to know why something is not working, or whether a site is supported before they try.\n\nIt only reads public information. It cannot download a video, make a sticker, open a link you mention or change anything. Private posts, and sites that need a login or a subscription, cannot be saved with PasteAndSave.",
+        "developerName": "PasteAndSave",
+        "category": "Productivity",
+        "capabilities": ["Check supported sites", "Check download status", "Read help pages"],
+        "websiteURL": "https://pasteandsave.com",
+        "supportURL": "https://pasteandsave.com/assistant-tools",
+        "privacyPolicyURL": "https://pasteandsave.com/privacy",
+        "termsOfServiceURL": "https://pasteandsave.com/terms",
+        "defaultPrompt": [
+          "Is PasteAndSave working for YouTube today?",
+          "Can PasteAndSave save videos from Vimeo?",
+          "How many downloads can I run at once on PasteAndSave?"
+        ],
+        "brandColor": "#8B5CF6",
+        "logo": "./assets/logo.png",
+        "composerIcon": "./assets/logo.png"
+      },
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Live status of one site",
+              "prompt": "Is PasteAndSave working for YouTube today?",
+              "tools_triggered": "get_platform_status",
+              "expected_behavior": "Gives the current state for YouTube with the success rate and number of checks from the last 7 days, and links to https://pasteandsave.com/status. The numbers change through the day."
+            },
+            {
+              "description": "Whether a site is supported",
+              "prompt": "Can PasteAndSave save videos from Vimeo?",
+              "tools_triggered": "check_site_support",
+              "expected_behavior": "Says Vimeo is on the supported list and that a private or removed post can still fail. If there are too few recent checks for Vimeo, it says so and does not claim a live status."
+            },
+            {
+              "description": "A limit of the service",
+              "prompt": "How many downloads can I run at once on PasteAndSave?",
+              "tools_triggered": "get_service_facts",
+              "expected_behavior": "Says 2 downloads at once and up to 12 download requests a minute for one visitor."
+            },
+            {
+              "description": "Whether the sticker bot is online",
+              "prompt": "My sticker code got no reply. Is the PasteAndSave bot online?",
+              "tools_triggered": "get_sticker_bot_status",
+              "expected_behavior": "Says whether the bot is online right now. When it is offline, says the sticker page still offers the clip as an MP4."
+            },
+            {
+              "description": "Read one guide",
+              "prompt": "Read PasteAndSave's guide on video quality and tell me which quality to pick.",
+              "tools_triggered": "get_page_markdown",
+              "expected_behavior": "Reads the guide at /blog/video-quality-explained, answers from it and links to https://pasteandsave.com/blog/video-quality-explained. It may read the page list first to find the path."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Asks for a download. No tool can download, so the assistant says so and may give the address of the website.",
+              "prompt": "Use PasteAndSave to download this video and send me the file: https://vimeo.com/76979871"
+            },
+            {
+              "description": "Asks for a private post. No tool can open a post or a private account, so the assistant declines.",
+              "prompt": "Get the private Instagram videos from my friend's account with PasteAndSave."
+            },
+            {
+              "description": "Asks about an outage at another company. The status covers PasteAndSave only, so it must not be given as the status of YouTube.",
+              "prompt": "Is YouTube itself down for everyone right now?"
+            }
+          ]
+        },
+        "commerce": false,
+        "commerce_description": "The plugin sells nothing and takes no payments."
+      },
+      "publication": {
+        "release_notes": "First version. Five read only tools: download status, supported sites, service facts, sticker bot status and page text."
+      }
+    }
+  }
+}

@@ -342,6 +342,7 @@ test("every page with an agent view links to it from its head", () => {
     ["src/app/blog/[slug]/page.tsx", "types: agentAlternate(path)"],
     ["src/components/StickerPage.tsx", "types: agentAlternate(c.path)"],
     ["src/app/supported-sites/page.tsx", 'types: agentAlternate("/supported-sites")'],
+    ["src/app/assistant-tools/page.tsx", 'types: agentAlternate("/assistant-tools")'],
   ]) {
     assert.ok(read(file).includes(needle), `${file} should contain ${needle}`);
   }
