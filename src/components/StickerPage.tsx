@@ -65,6 +65,7 @@ export function stickerMetadata(c: StickerPageContent): Metadata {
 }
 
 const OTHER_TOOLS = [
+  { href: "/whatsapp-status-video-compressor", label: "WhatsApp Status video compressor" },
   { href: "/tiktok-video-downloader", label: "TikTok downloader" },
   { href: "/instagram-video-downloader", label: "Instagram downloader" },
   { href: "/facebook-video-downloader", label: "Facebook downloader" },
@@ -265,7 +266,7 @@ export default function StickerPage({ content: c }: { content: StickerPageConten
         </section>
 
         <section className="mx-auto max-w-3xl px-4 pb-12 sm:pb-16">
-          <h2 className="text-center text-lg font-bold">Save the whole video instead</h2>
+          <h2 className="text-center text-lg font-bold">More video tools</h2>
           <ul className={`${CARD} mx-auto mt-4 max-w-xl divide-y divide-(--wa-line) overflow-hidden`}>
             {OTHER_TOOLS.map((tool) => (
               <li key={tool.href}>

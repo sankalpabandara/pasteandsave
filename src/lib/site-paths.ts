@@ -9,6 +9,7 @@ export function sitePaths(toolSlugs: string[], postSlugs: string[]): string[] {
     ...toolSlugs.map((slug) => `/${slug}`),
     "/whatsapp-audio-sticker-maker",
     "/whatsapp-voice-sticker-maker",
+    "/whatsapp-status-video-compressor",
     "/blog",
     ...postSlugs.map((slug) => `/blog/${slug}`),
     "/extension",

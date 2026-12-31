@@ -17,6 +17,7 @@ const CHANGED = {
   home: new Date("2026-12-04T00:00:00Z"),
   tools: new Date("2026-11-29T00:00:00Z"),
   stickers: new Date("2026-12-09T00:00:00Z"),
+  statusVideo: new Date("2026-12-31T00:00:00Z"),
   extension: new Date("2026-11-28T00:00:00Z"),
   supportedSites: new Date("2026-11-28T00:00:00Z"),
   // The day the page was added. Its numbers move every day, but this date is only
@@ -49,6 +50,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     })),
     { path: "/whatsapp-audio-sticker-maker", priority: 0.9, changeFrequency: "weekly", lastModified: CHANGED.stickers },
     { path: "/whatsapp-voice-sticker-maker", priority: 0.9, changeFrequency: "weekly", lastModified: CHANGED.stickers },
+    { path: "/whatsapp-status-video-compressor", priority: 0.9, changeFrequency: "weekly", lastModified: CHANGED.statusVideo },
     {
       path: "/blog",
       priority: 0.8,

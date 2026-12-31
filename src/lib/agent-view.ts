@@ -48,6 +48,14 @@ import {
   VOICE_STICKER_QUICK_STEPS,
   VOICE_STICKER_STEPS,
 } from "@/content/voice-sticker-guide";
+import {
+  STATUS_VIDEO_FAQS,
+  STATUS_VIDEO_GUIDE,
+  STATUS_VIDEO_HERO,
+  STATUS_VIDEO_META,
+  STATUS_VIDEO_PATH,
+  STATUS_VIDEO_STEPS,
+} from "@/content/status-video-guide";
 
 const base = SITE_URL.replace(/\/$/, "");
 
@@ -293,6 +301,21 @@ function stickerDoc(path: string): AgentDoc | null {
   return { markdown: out.join("\n"), canonicalUrl, locale: "en" };
 }
 
+function statusVideoDoc(): AgentDoc {
+  const canonicalUrl = abs(STATUS_VIDEO_PATH);
+  const out: string[] = [head(STATUS_VIDEO_HERO.h1, canonicalUrl, "en"), STATUS_VIDEO_HERO.tagline, "", STATUS_VIDEO_META.description, ""];
+  out.push("## In three steps", "", ...STATUS_VIDEO_STEPS.map((s, i) => `${i + 1}. ${s.title}. ${s.body}`), "");
+  out.push(guideMarkdown(STATUS_VIDEO_GUIDE));
+  out.push(qa(STATUS_VIDEO_FAQS, "Questions and answers"));
+  out.push(
+    "## Next step",
+    "",
+    `Open ${canonicalUrl} on the device that holds the video and choose it there. The work needs a real browser, so an assistant cannot do it for someone.`,
+    "",
+  );
+  return { markdown: out.join("\n"), canonicalUrl, locale: "en" };
+}
+
 function blogIndexDoc(): AgentDoc {
   const canonicalUrl = abs("/blog");
   const out: string[] = [
@@ -515,6 +538,7 @@ export function agentDocFor(pagePath: string): AgentDoc | null {
   const locale = prefixed ?? "en";
   if (rest === "/") return homeDoc(locale);
   if (STICKER_PATHS.includes(rest)) return stickerDoc(rest);
+  if (rest === STATUS_VIDEO_PATH) return statusVideoDoc();
   if (rest === "/blog") return blogIndexDoc();
   if (rest === "/supported-sites") return supportedSitesDoc();
   if (rest === TOOLS_PAGE) return assistantToolsDoc();

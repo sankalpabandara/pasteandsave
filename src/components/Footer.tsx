@@ -53,6 +53,11 @@ export default async function Footer({ path = "/" }: { path?: string }) {
                 </Link>
               </li>
               <li>
+                <Link href="/whatsapp-status-video-compressor" className="hover:text-neutral-900 dark:hover:text-white">
+                  WhatsApp Status videos
+                </Link>
+              </li>
+              <li>
                 <Link href="/extension" className="hover:text-neutral-900 dark:hover:text-white">
                   {t.extension}
                 </Link>
