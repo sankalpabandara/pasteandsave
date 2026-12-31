@@ -17,7 +17,7 @@ import path from "node:path";
 
 const LANGUAGES = { es, pt, id };
 // The platform pages that exist in every language (TRANSLATED_PATHS in src/lib/i18n.ts).
-const TRANSLATED_TOOLS = ["youtube-video-downloader", "tiktok-video-downloader", "instagram-video-downloader"];
+const TRANSLATED_TOOLS = ["youtube-video-downloader", "tiktok-video-downloader", "instagram-video-downloader", "facebook-video-downloader"];
 
 /** Every string inside a value, however deeply nested. */
 function strings(value, out = []) {

@@ -53,6 +53,7 @@ export const TRANSLATED_PATHS = [
   "/youtube-video-downloader",
   "/tiktok-video-downloader",
   "/instagram-video-downloader",
+  "/facebook-video-downloader",
 ] as const;
 
 export function isTranslatedPath(path: string): boolean {

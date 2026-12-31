@@ -69,7 +69,7 @@ export const FACTS: Fact[] = [
     id: "languages",
     group: "service",
     statement:
-      "The home page and the YouTube, TikTok and Instagram pages are written in English, Spanish, Portuguese and Indonesian. Every other page is English only.",
+      "The home page and the YouTube, TikTok, Instagram and Facebook pages are written in English, Spanish, Portuguese and Indonesian. Every other page is English only.",
     source: "https://pasteandsave.com/ (language links in the footer)",
     scope: "Language of each page",
     verified: FACTS_VERIFIED,

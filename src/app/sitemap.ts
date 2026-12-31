@@ -16,6 +16,8 @@ const base = SITE_URL.replace(/\/$/, "");
 const CHANGED = {
   home: new Date("2026-12-04T00:00:00Z"),
   tools: new Date("2026-11-29T00:00:00Z"),
+  // The Spanish, Portuguese and Indonesian Facebook pages came after the English one.
+  facebookTranslations: new Date("2026-12-31T00:00:00Z"),
   stickers: new Date("2026-12-09T00:00:00Z"),
   statusVideo: new Date("2026-12-31T00:00:00Z"),
   extension: new Date("2026-11-28T00:00:00Z"),
@@ -72,6 +74,9 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: "/privacy", priority: 0.2, changeFrequency: "yearly", lastModified: CHANGED.privacy },
   ];
 
+  const changedIn = (l: string, path: string, date: Date) =>
+    l !== "en" && path === "/facebook-video-downloader" ? CHANGED.facebookTranslations : date;
+
   return pages.flatMap(({ path, priority, changeFrequency, lastModified, images }) => {
     if (!isTranslatedPath(path)) {
       return [{ url: path === "/" ? SITE_URL : `${base}${path}`, lastModified, changeFrequency, priority, images }];
@@ -79,7 +84,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     const alternates = { languages: languages(path) };
     return LOCALES.map((l) => ({
       url: l === "en" && path === "/" ? SITE_URL : `${base}${localePath(l, path)}`,
-      lastModified,
+      lastModified: changedIn(l, path, lastModified),
       changeFrequency,
       priority: l === "en" ? priority : Math.max(0.1, priority - 0.1),
       alternates,

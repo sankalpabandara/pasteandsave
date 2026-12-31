@@ -499,4 +499,86 @@ export const tools: Record<string, ToolCopy> = {
       },
     ],
   },
+  "facebook-video-downloader": {
+    navLabel: "Facebook",
+    h1: "Download Video Facebook",
+    title: "Download Video Facebook HD Online, Gratis Lewat Link",
+    description:
+      "Download video dan Reels Facebook dalam HD lewat browser di HP atau PC. Tempel link, simpan sebagai MP4 atau ambil suaranya saja sebagai MP3. Tanpa login.",
+    keywords: [
+      "download video facebook",
+      "download video fb",
+      "facebook downloader",
+      "download reels facebook",
+      "simpan video facebook",
+      "download video facebook hd",
+      "download video fb tanpa aplikasi",
+      "facebook ke mp3",
+    ],
+    tagline:
+      "Simpan video dan Reels Facebook publik dalam kualitas HD. Semuanya lewat browser, kamu tidak perlu login Facebook.",
+    answer:
+      "Tempel link video atau Reel Facebook yang publik di sini, lalu pilih kualitas dari daftar: HD atau file yang lebih kecil. Videonya tersimpan sebagai MP4 biasa. Kalau hanya butuh suaranya, buka tab Audio lalu pilih MP3. Tidak perlu aplikasi dan tidak perlu login.",
+    placeholder: "Tempel link video atau Reel Facebook di sini",
+    features: [
+      {
+        title: "Kualitas HD",
+        body: "Kamu melihat semua kualitas yang disediakan Facebook untuk video itu dan bisa memilih yang HD.",
+      },
+      {
+        title: "Video dan Reels",
+        body: "Video di beranda, Reels dan video Facebook Watch didownload dengan cara yang sama.",
+      },
+      {
+        title: "MP4 dan MP3",
+        body: "Simpan videonya sebagai MP4, atau ambil trek audionya saja sebagai MP3 dari tab Audio.",
+      },
+      {
+        title: "Tanpa login",
+        body: "Kamu tidak pernah memasukkan akun Facebook. Alat ini hanya menjangkau video yang publik.",
+      },
+    ],
+    stepsHeading: "Cara download video Facebook",
+    steps: [
+      { title: "Salin link", body: "Di video Facebook, ketuk Bagikan lalu Salin tautan." },
+      { title: "Tempel di sini", body: "Masukkan link ke kotak di bagian atas halaman ini lalu tekan Download." },
+      { title: "Pilih kualitas", body: "Pilih HD atau file yang lebih kecil, dan MP4 tersimpan di perangkatmu." },
+    ],
+    deviceNote:
+      "Bisa di Android, iPhone, Windows dan Mac lewat browser apa pun. Tidak ada aplikasi yang perlu diinstall.",
+    faqs: [
+      {
+        q: "Bagaimana cara download video Facebook dalam HD?",
+        a: "Tempel link video di kotak atas dan tunggu daftar kualitasnya. Pilih opsi MP4 dengan resolusi tertinggi. Untuk kebanyakan video itu 720p atau lebih.",
+      },
+      {
+        q: "Bisakah download Reels Facebook?",
+        a: "Bisa. Salin link Reel lewat Bagikan dan tempel di sini, sama seperti video biasa.",
+      },
+      {
+        q: "Apakah bisa dari Facebook Lite?",
+        a: "Bisa. Salin link videonya di FB Lite lewat Bagikan, lalu buka halaman ini di browser dan tempel linknya. Tidak ada aplikasi tambahan, jadi cocok untuk HP dengan memori kecil.",
+      },
+      {
+        q: "Bisakah download video dari grup privat atau postingan khusus teman?",
+        a: "Tidak. Alat ini melihat Facebook seperti browser yang tidak login, jadi hanya video publik yang bisa didownload.",
+      },
+      {
+        q: "Bagaimana cara menyimpan video Facebook saya sendiri yang privat?",
+        a: "Pakai fitur ekspor dari Facebook sendiri: Pengaturan, lalu Informasi Anda, lalu Unduh informasi Anda. Situs lain tidak pernah perlu meminta login Facebook kamu.",
+      },
+      {
+        q: "Kenapa ada kualitas yang tertulis tanpa audio?",
+        a: "Facebook kadang menyimpan video terbaiknya terpisah dari suaranya. Pilih opsi yang ada audionya, atau alat ini menggabungkan keduanya kalau bisa.",
+      },
+      {
+        q: "Bisakah menyimpan video Facebook di iPhone?",
+        a: "Bisa. Buka halaman ini di Safari, tempel link dan download. Filenya masuk ke aplikasi File, lalu bisa kamu pindahkan ke Foto.",
+      },
+      {
+        q: "Apakah pengunduh Facebook ini gratis?",
+        a: "Ya, gratis. Kamu tidak perlu daftar dan tidak ada batas jumlah download.",
+      },
+    ],
+  },
 };

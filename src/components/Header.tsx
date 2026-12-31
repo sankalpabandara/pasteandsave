@@ -38,7 +38,7 @@ export default async function Header({ path = "/" }: { path?: string }) {
         </Link>
         {/* Wide screens keep inline links; phones and tablets get the
             hamburger dropdown, since eight links do not fit below lg. */}
-        <nav className="hidden min-w-0 gap-5 text-sm font-medium text-neutral-600 lg:flex dark:text-neutral-300">
+        <nav className="hidden min-w-0 gap-4 text-sm font-medium text-neutral-600 lg:flex xl:gap-5 dark:text-neutral-300">
           {navTools.map((n) => (
             <Link
               key={n.href}

@@ -130,7 +130,7 @@ export const dict: Dict = {
     label: "Publicidade",
   },
   tool: {
-    why: "Por que usar o {name} do {site}?",
+    why: "Por que usar o {site}?",
     howTo: "Como usar o {name}",
     faqHeading: "Perguntas frequentes",
     others: "Outros baixadores grátis",
@@ -497,6 +497,88 @@ export const tools: Record<string, ToolCopy> = {
       {
         q: "Como baixar Shorts do YouTube no Samsung?",
         a: "Igual em qualquer Android: copie o link do Short em Compartilhar, cole aqui no navegador e escolha a qualidade. O vídeo vai para a pasta de downloads e aparece no app Galeria em alguns segundos.",
+      },
+    ],
+  },
+  "facebook-video-downloader": {
+    navLabel: "Facebook",
+    h1: "Baixar vídeos do Facebook",
+    title: "Baixar Vídeo do Facebook em HD, Grátis e Online",
+    description:
+      "Baixe vídeos e Reels do Facebook em HD pelo navegador do celular ou do PC. Cole o link e salve em MP4, ou só o áudio em MP3. Sem aplicativo e sem fazer login.",
+    keywords: [
+      "baixar video do facebook",
+      "baixar videos do facebook",
+      "baixar reels do facebook",
+      "baixar video facebook mp4 online",
+      "download video facebook",
+      "salvar video do facebook",
+      "facebook para mp3",
+      "baixar video do facebook no celular",
+    ],
+    tagline:
+      "Salve vídeos e Reels públicos do Facebook em HD. Tudo funciona no navegador e você nunca entra com a sua conta.",
+    answer:
+      "Cole o link de um vídeo ou Reel público do Facebook e aparece a lista de qualidades que o Facebook tem para ele: HD ou um arquivo menor. O vídeo é salvo como MP4 comum. Se você só quer o som, abra a aba Áudio e escolha MP3. Não precisa de aplicativo nem de conta.",
+    placeholder: "Cole aqui o link do vídeo ou Reel do Facebook",
+    features: [
+      {
+        title: "Qualidade HD",
+        body: "Você vê todas as qualidades que o Facebook oferece para o vídeo e escolhe a HD quando existe.",
+      },
+      {
+        title: "Vídeos e Reels",
+        body: "Vídeos do feed, Reels e vídeos do Facebook Watch são baixados do mesmo jeito.",
+      },
+      {
+        title: "MP4 e MP3",
+        body: "Salve o vídeo em MP4, ou só a faixa de áudio em MP3 pela aba Áudio.",
+      },
+      {
+        title: "Sem login",
+        body: "Você nunca digita a sua conta do Facebook. A ferramenta só alcança vídeos públicos.",
+      },
+    ],
+    stepsHeading: "Como baixar um vídeo do Facebook",
+    steps: [
+      { title: "Copie o link", body: "No vídeo do Facebook, toque em Compartilhar e depois em Copiar link." },
+      { title: "Cole aqui", body: "Coloque o link na caixa do topo desta página e toque em Baixar." },
+      { title: "Escolha a qualidade", body: "Escolha HD ou um arquivo menor e o MP4 é salvo no seu aparelho." },
+    ],
+    deviceNote:
+      "Funciona no Android, iPhone, Windows e Mac em qualquer navegador. Não há nada para instalar.",
+    faqs: [
+      {
+        q: "Como baixar vídeo do Facebook no celular?",
+        a: "Copie o link do vídeo em Compartilhar e Copiar link, abra esta página no navegador do celular, cole o link e escolha a qualidade. O MP4 vai para os downloads e depois aparece na galeria.",
+      },
+      {
+        q: "Como baixar vídeo do Facebook em HD?",
+        a: "Cole o link acima e escolha o MP4 com a maior resolução da lista. Na maioria dos vídeos é 720p ou 1080p.",
+      },
+      {
+        q: "Dá para baixar Reels do Facebook?",
+        a: "Dá. Copie o link do Reel e cole aqui, do mesmo jeito que um vídeo normal.",
+      },
+      {
+        q: "Dá para baixar vídeos de grupos privados ou posts só para amigos?",
+        a: "Não. A ferramenta vê o Facebook como um navegador sem login, então só alcança vídeos públicos.",
+      },
+      {
+        q: "Como salvar os meus próprios vídeos privados do Facebook?",
+        a: "Use a exportação do próprio Facebook: Configurações, depois Suas informações e então Baixar suas informações. Nenhum site de fora deveria pedir a sua senha do Facebook para isso.",
+      },
+      {
+        q: "Por que algumas opções HD dizem sem áudio?",
+        a: "Às vezes o Facebook guarda a melhor faixa de vídeo separada do som. Escolha uma opção com áudio, ou a ferramenta junta as duas quando consegue.",
+      },
+      {
+        q: "Funciona no iPhone?",
+        a: "Funciona. Abra esta página no Safari, cole o link e baixe. O arquivo vai para o app Arquivos e de lá você passa para o Fotos.",
+      },
+      {
+        q: "Esse baixador de Facebook é grátis?",
+        a: "É. Não tem cadastro nem limite de downloads.",
       },
     ],
   },

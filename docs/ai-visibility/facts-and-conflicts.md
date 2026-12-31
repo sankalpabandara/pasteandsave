@@ -29,7 +29,7 @@ this, precisely:
 | --- | --- | --- | --- |
 | service | Free site that saves public videos as MP4 or MP3 | home page | 2026-12-11 |
 | device | Runs in a browser, nothing to install, extension optional | TikTok page, /extension | 2026-12-11 |
-| languages | Home and YouTube, TikTok, Instagram pages in en, es, pt, id | language links | 2026-12-11 |
+| languages | Home and YouTube, TikTok, Instagram, Facebook pages in en, es, pt, id | language links | 2026-12-11 |
 | price | 0 USD, earns from ads, pages show ads | home page markup | 2026-12-11 |
 | account | No account needed | home page FAQ | 2026-12-11 |
 | public-only | Public videos only | TikTok page FAQ | 2026-12-11 |

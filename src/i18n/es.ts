@@ -501,4 +501,86 @@ export const tools: Record<string, ToolCopy> = {
       },
     ],
   },
+  "facebook-video-downloader": {
+    navLabel: "Facebook",
+    h1: "Descargador de videos de Facebook",
+    title: "Descargar Videos de Facebook en HD, Gratis y Online",
+    description:
+      "Descarga videos y Reels de Facebook en HD desde el celular o la PC. Pega el enlace y guarda el MP4, o solo el audio en MP3. Sin aplicaciones y sin iniciar sesión.",
+    keywords: [
+      "descargar videos de facebook",
+      "descargar video de facebook",
+      "descargar reels de facebook",
+      "descargador de facebook",
+      "bajar videos de facebook",
+      "descargar videos de facebook en el celular",
+      "facebook a mp4",
+      "facebook a mp3",
+    ],
+    tagline:
+      "Guarda videos y Reels públicos de Facebook en HD. Todo funciona en el navegador y nunca entras con tu cuenta.",
+    answer:
+      "Pega el enlace de un video o Reel público de Facebook y verás la lista de calidades que Facebook tiene para él: HD o un archivo más ligero. El video se guarda como MP4 normal. Si solo quieres el sonido, abre la pestaña Audio y elige MP3. No hace falta aplicación ni cuenta.",
+    placeholder: "Pega aquí el enlace del video o Reel de Facebook",
+    features: [
+      {
+        title: "Calidad HD",
+        body: "Ves todas las calidades que Facebook ofrece para ese video y eliges la HD si la hay.",
+      },
+      {
+        title: "Videos y Reels",
+        body: "Los videos del inicio, los Reels y los videos de Facebook Watch se descargan igual.",
+      },
+      {
+        title: "MP4 y MP3",
+        body: "Guarda el video como MP4, o solo la pista de audio como MP3 desde la pestaña Audio.",
+      },
+      {
+        title: "Sin iniciar sesión",
+        body: "Nunca escribes tu cuenta de Facebook. La herramienta solo llega a videos públicos.",
+      },
+    ],
+    stepsHeading: "Cómo descargar un video de Facebook",
+    steps: [
+      { title: "Copia el enlace", body: "En el video de Facebook, toca Compartir y luego Copiar enlace." },
+      { title: "Pégalo aquí", body: "Pon el enlace en el cuadro de arriba y pulsa Descargar." },
+      { title: "Elige la calidad", body: "Elige HD o un archivo más ligero y el MP4 se guarda en tu equipo." },
+    ],
+    deviceNote:
+      "Funciona en Android, iPhone, Windows y Mac desde cualquier navegador. No tienes que instalar nada.",
+    faqs: [
+      {
+        q: "¿Cómo descargo videos de Facebook en el celular sin aplicaciones?",
+        a: "Copia el enlace del video con Compartir y Copiar enlace, abre esta página en el navegador del celular, pégalo y elige la calidad. El MP4 queda en tus descargas y luego en la galería.",
+      },
+      {
+        q: "¿Cómo descargo un video de Facebook en HD?",
+        a: "Pega el enlace arriba y elige el MP4 con la resolución más alta de la lista. En la mayoría de los videos es 720p o 1080p.",
+      },
+      {
+        q: "¿Puedo descargar Reels de Facebook?",
+        a: "Sí. Copia el enlace del Reel y pégalo aquí, igual que un video normal.",
+      },
+      {
+        q: "¿Puedo descargar videos de grupos privados o publicaciones solo para amigos?",
+        a: "No. La herramienta ve Facebook como un navegador sin sesión, así que solo llega a videos públicos.",
+      },
+      {
+        q: "¿Cómo guardo mis propios videos privados de Facebook?",
+        a: "Usa la exportación de Facebook: Configuración, luego Tu información y después Descargar tu información. Ningún sitio externo debería pedirte tu contraseña de Facebook para esto.",
+      },
+      {
+        q: "¿Por qué algunas opciones HD dicen sin audio?",
+        a: "A veces Facebook guarda su mejor pista de video aparte del sonido. Elige una opción con audio, o la herramienta une las dos cuando puede.",
+      },
+      {
+        q: "¿Funciona en iPhone?",
+        a: "Sí. Abre esta página en Safari, pega el enlace y descarga. El archivo va a la app Archivos y desde ahí lo pasas a Fotos.",
+      },
+      {
+        q: "¿Este descargador de Facebook es gratis?",
+        a: "Sí. No hay registro ni límite de descargas.",
+      },
+    ],
+  },
 };
