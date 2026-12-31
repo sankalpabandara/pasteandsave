@@ -8,5 +8,7 @@ export const dynamic = "force-dynamic";
 // code, instead of finding out at the end. Public by design: it says only
 // yes or no.
 export async function GET() {
-  return Response.json({ ready: readBotStatus() !== null }, { headers: { "Cache-Control": "no-store" } });
+  const status = readBotStatus();
+  // clips: whether it can also send Status clips in a private chat.
+  return Response.json({ ready: status !== null, clips: Boolean(status?.number) }, { headers: { "Cache-Control": "no-store" } });
 }

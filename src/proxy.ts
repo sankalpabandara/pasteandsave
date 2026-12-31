@@ -271,12 +271,12 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   // Static assets and image requests carry no inline scripts and are served
-  // in far greater numbers, so they skip this entirely. So does the sticker
-  // maker's upload: a proxy keeps a copy of each request body up to 10 MB and
+  // in far greater numbers, so they skip this entirely. So do the sticker
+  // maker's upload and the Status clip's: a proxy keeps a copy of each request body up to 10 MB and
   // cuts off the rest, which would cut an uploaded video in half.
   matcher: [
     {
-      source: "/((?!_next/static|_next/image|favicon.ico|api/sticker/upload|.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|zip|txt|xml)$).*)",
+      source: "/((?!_next/static|_next/image|favicon.ico|api/sticker/upload|api/sticker/clip|.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|zip|txt|xml)$).*)",
       missing: [{ type: "header", key: "next-router-prefetch" }],
     },
     // A language prefix has to be rewritten on prefetches too: without it the

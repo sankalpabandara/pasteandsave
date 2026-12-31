@@ -22,6 +22,13 @@ export const STATUS_MAX_BYTES = 16 * 1000 * 1000;
 /** Ten half minute parts. More would fill the memory of a small phone. */
 export const STATUS_MAX_SECONDS = 300;
 
+/** What an uploaded clip must keep to (see clip-check.ts). A second over covers rounding. */
+export const STATUS_CLIP_RULES = {
+  maxBytes: STATUS_MAX_BYTES,
+  maxSeconds: Math.max(...STATUS_PART_SECONDS) + 1,
+  sizes: Object.values(STATUS_PRESETS),
+};
+
 export type StatusPart = { start: number; end: number };
 
 /**

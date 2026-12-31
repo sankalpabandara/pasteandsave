@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import AdSlot from "@/components/ads/AdSlot";
-import { STATUS_VIDEO_POST_STEPS } from "@/content/status-video-guide";
+import { STATUS_VIDEO_POST_STEPS, STATUS_VIDEO_WHATSAPP_STEPS } from "@/content/status-video-guide";
 import {
   STATUS_MAX_SECONDS,
   STATUS_PART_SECONDS,
@@ -13,9 +13,13 @@ import {
 import type { StatusVideo } from "@/lib/status-encoder";
 
 // The Status video tool: a video in, clips ready for WhatsApp Status out. All
-// of it happens in this browser. Nothing is sent to the server.
+// of it happens in this browser. A finished clip goes to the server only when
+// the visitor taps Get it on WhatsApp.
 
 type Clip = { url: string; file: File; seconds: number };
+
+/** One clip on its way to the visitor's WhatsApp. */
+type Delivery = { kind: "sending"; percent: number } | { kind: "ready"; chat: string } | { kind: "error"; message: string };
 
 type Stage =
   | { kind: "empty" }
@@ -35,6 +39,34 @@ const megabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(1)} MB`;
 function clock(seconds: number): string {
   const s = Math.max(1, Math.round(seconds));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** Uploads a clip and gives back the address of the chat with its code typed in. */
+function sendClip(file: File, onProgress: (percent: number) => void, signal: AbortSignal): Promise<string> {
+  // fetch cannot report how much of an upload is done, so this is the older way.
+  return new Promise((resolve, reject) => {
+    const lost = "The clip could not be sent. Check your connection and try again.";
+    const request = new XMLHttpRequest();
+    request.open("POST", "/api/sticker/clip");
+    request.setRequestHeader("Content-Type", "video/mp4");
+    request.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
+    };
+    request.onerror = () => reject(new Error(lost));
+    request.onload = () => {
+      let answer: { chat?: unknown; error?: unknown } | null = null;
+      try {
+        answer = JSON.parse(request.responseText);
+      } catch {
+        // Not our own answer; reported as lost below.
+      }
+      const chat = answer?.chat;
+      if (request.status === 200 && typeof chat === "string" && chat.startsWith("https://wa.me/")) resolve(chat);
+      else reject(new Error(typeof answer?.error === "string" ? answer.error : lost));
+    };
+    signal.addEventListener("abort", () => request.abort(), { once: true });
+    request.send(file);
+  });
 }
 
 function Choice<T extends string | number>({
@@ -84,9 +116,13 @@ export default function StatusVideoMaker() {
   const [clips, setClips] = useState<Clip[]>([]);
   const [silent, setSilent] = useState(false);
   const [canShare, setCanShare] = useState(false);
+  const [onWhatsApp, setOnWhatsApp] = useState(false);
+  // By the clip's own address, so a new set of clips starts fresh.
+  const [deliveries, setDeliveries] = useState<Record<string, Delivery>>({});
 
   const videoRef = useRef<StatusVideo | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const uploadsRef = useRef<AbortController | null>(null);
   // Counts the chosen files, so a slow one cannot replace a newer choice.
   const turnRef = useRef(0);
   const urlsRef = useRef<string[]>([]);
@@ -103,6 +139,8 @@ export default function StatusVideoMaker() {
     turnRef.current++;
     abortRef.current?.abort();
     abortRef.current = null;
+    uploadsRef.current?.abort();
+    uploadsRef.current = null;
     videoRef.current?.input.dispose();
     videoRef.current = null;
     urlsRef.current.forEach((u) => URL.revokeObjectURL(u));
@@ -110,6 +148,35 @@ export default function StatusVideoMaker() {
   }
 
   useEffect(() => release, []);
+
+  // The button is offered only while our WhatsApp number is online. Asked again
+  // each time clips are made: the page can stay open for hours.
+  const making = stage.kind === "working" || stage.kind === "done";
+  useEffect(() => {
+    if (!making) return;
+    let gone = false;
+    fetch("/api/sticker/status", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((s: { clips?: unknown }) => {
+        if (!gone) setOnWhatsApp(s.clips === true);
+      })
+      .catch(() => {});
+    return () => {
+      gone = true;
+    };
+  }, [making]);
+
+  async function deliver(clip: Clip) {
+    const set = (delivery: Delivery) => setDeliveries((old) => ({ ...old, [clip.url]: delivery }));
+    const controller = (uploadsRef.current ??= new AbortController());
+    set({ kind: "sending", percent: 0 });
+    try {
+      const chat = await sendClip(clip.file, (percent) => set({ kind: "sending", percent }), controller.signal);
+      set({ kind: "ready", chat });
+    } catch (err) {
+      set({ kind: "error", message: (err as Error).message });
+    }
+  }
 
   // Leaving in the middle throws the work away, so the browser asks first.
   const working = stage.kind === "working";
@@ -254,7 +321,7 @@ export default function StatusVideoMaker() {
               {stage.kind === "opening" ? "Opening your video" : "Choose a video"}
             </button>
             <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
-              Your video stays on this device. The first {STATUS_MAX_SECONDS / 60} minutes are used.
+              Your video is compressed on this device. The first {STATUS_MAX_SECONDS / 60} minutes are used.
             </p>
           </div>
         )}
@@ -334,8 +401,10 @@ export default function StatusVideoMaker() {
 
         {clips.length > 0 && (
           <ul className={`divide-y divide-(--hairline) ${stage.kind === "done" ? "mt-2" : "mt-5"}`}>
-            {clips.map((clip, i) => (
-              <li key={clip.url} className="flex items-center gap-4 py-3">
+            {clips.map((clip, i) => {
+              const delivery = deliveries[clip.url];
+              return (
+              <li key={clip.url} className="flex flex-wrap items-center gap-x-4 gap-y-3 py-3">
                 <video
                   src={clip.url}
                   controls={false}
@@ -357,7 +426,11 @@ export default function StatusVideoMaker() {
                   {canShare && (
                     <button
                       type="button"
-                      className="flex min-h-11 items-center justify-center rounded-xl bg-violet-600 px-5 text-sm font-semibold text-white transition-colors hover:bg-violet-700"
+                      className={
+                        onWhatsApp
+                          ? SECONDARY
+                          : "flex min-h-11 items-center justify-center rounded-xl bg-violet-600 px-5 text-sm font-semibold text-white transition-colors hover:bg-violet-700"
+                      }
                       onClick={() => void share(clip.file)}
                     >
                       Share
@@ -367,8 +440,37 @@ export default function StatusVideoMaker() {
                     Save
                   </a>
                 </div>
+                {onWhatsApp && (
+                  <div className="w-full">
+                    {delivery?.kind === "ready" ? (
+                      <>
+                        <a className={PRIMARY} href={delivery.chat} target="_blank" rel="noopener noreferrer">
+                          Open WhatsApp
+                        </a>
+                        <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
+                          Send the code that is already typed. It works once, for one hour.
+                        </p>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className={PRIMARY}
+                        disabled={delivery?.kind === "sending"}
+                        onClick={() => void deliver(clip)}
+                      >
+                        {delivery?.kind === "sending" ? `Sending ${delivery.percent}%` : "Get it on WhatsApp"}
+                      </button>
+                    )}
+                    {delivery?.kind === "error" && (
+                      <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">
+                        {delivery.message}
+                      </p>
+                    )}
+                  </div>
+                )}
               </li>
-            ))}
+              );
+            })}
           </ul>
         )}
 
@@ -383,13 +485,19 @@ export default function StatusVideoMaker() {
             <div className="mt-3 border-t border-(--hairline) pt-4">
               <h3 className="font-semibold text-neutral-900 dark:text-white">Post it like this</h3>
               <ol className="mt-2 list-decimal space-y-1 ps-5 text-sm text-neutral-700 dark:text-neutral-300">
-                {STATUS_VIDEO_POST_STEPS.map((s) => (
+                {(onWhatsApp ? STATUS_VIDEO_WHATSAPP_STEPS : STATUS_VIDEO_POST_STEPS).map((s) => (
                   <li key={s}>{s}</li>
                 ))}
               </ol>
               <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
                 WhatsApp can still compress it again on some phones, so try one part first.
               </p>
+              {onWhatsApp && (
+                <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
+                  Getting it on WhatsApp sends the clip to our server and shows our number your phone number. We delete
+                  the clip from our server once it is delivered.
+                </p>
+              )}
             </div>
             <div className="mt-4 grid gap-2 sm:grid-cols-2">
               <button type="button" className={SECONDARY} onClick={() => setStage({ kind: "ready" })}>

@@ -115,13 +115,13 @@ export function openApiDoc(base: string, topics: string[]) {
         get: {
           operationId: "getStickerBotStatus",
           summary: "Is the WhatsApp sticker bot online?",
-          description: "True when the bot that sends finished stickers is online. When false, the clip is offered as an MP4 and no WhatsApp code is sent.",
+          description: "True when the bot that sends finished stickers is online. When false, the clip is offered as an MP4 and no WhatsApp code is sent. clips is true when it can also send WhatsApp Status clips in a private chat.",
           responses: {
             "200": {
               description: "Whether the bot is online.",
               content: {
                 "application/json": {
-                  schema: { type: "object", properties: { ready: { type: "boolean" } }, required: ["ready"] },
+                  schema: { type: "object", properties: { ready: { type: "boolean" }, clips: { type: "boolean" } }, required: ["ready", "clips"] },
                 },
               },
             },

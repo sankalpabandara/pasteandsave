@@ -262,7 +262,7 @@ test("the site offers codes only while the bot says it is up, recently, with a r
       return readBotStatus(dir, now);
     };
     const invite = "https://chat.whatsapp.com/AbCdEfGhIjKlMnOpQrStUv";
-    assert.deepEqual(check({ ready: true, invite, updatedAt: now - 30_000 }), { invite });
+    assert.deepEqual(check({ ready: true, invite, updatedAt: now - 30_000 }), { invite, number: null });
     assert.equal(check({ ready: true, invite, updatedAt: now - 10 * 60_000 }), null, "stale");
     assert.equal(check({ ready: false, invite, updatedAt: now }), null, "not ready");
     assert.equal(check({ ready: true, invite: "https://evil.example/x", updatedAt: now }), null, "not a group invite");

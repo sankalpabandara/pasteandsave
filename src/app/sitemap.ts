@@ -27,7 +27,7 @@ const CHANGED = {
   status: new Date("2026-12-24T00:00:00Z"),
   assistantTools: new Date("2026-12-24T00:00:00Z"),
   terms: new Date("2026-11-25T00:00:00Z"),
-  privacy: new Date("2026-12-24T00:00:00Z"),
+  privacy: new Date("2026-12-31T00:00:00Z"),
 };
 
 /** Every language's address for a translated page, so each is listed and linked to the others. */

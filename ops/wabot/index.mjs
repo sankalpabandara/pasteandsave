@@ -7,12 +7,17 @@
 // included. It also tells the site, every minute, that it is up and what the
 // group's invite link is; the site only hands out codes while it is.
 //
+// It also sends WhatsApp Status clips made on the site, by the same kind of
+// code, but only in a private chat: a clip is somebody's own video.
+//
 // Runs on the server as its own pm2 process, from a copy of this folder at
 // /opt/wabot. See README.md for linking a number and updating.
 
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
+import { promisify } from "node:util";
 import pino from "pino";
 import makeWASocket, {
   Browsers,
@@ -30,8 +35,11 @@ import {
   addSoundStickerFields,
   checkSoundStickerEncoding,
   claimSticker,
+  clipContent,
+  codeKind,
   findCode,
   messageText,
+  numberOf,
   releaseSticker,
   soundStickerContent,
 } from "./lib.mjs";
@@ -46,6 +54,7 @@ const GROUP_NAME = process.env.GROUP_NAME || "PasteAndSave Stickers";
 // Codes sent straight to the bot's number are answered too, unless this is 0.
 const ANSWER_DIRECT = process.env.ANSWER_DIRECT !== "0";
 const PAGE = "pasteandsave.com/whatsapp-audio-sticker-maker";
+const CLIP_PAGE = "pasteandsave.com/whatsapp-status-video-compressor";
 
 // WhatsApp groups hold 1024 people. A new group is started a little before.
 const GROUP_FULL_AT = 1000;
@@ -61,6 +70,11 @@ const BURST = new SenderLimit(8, 10 * 60 * 1000);
 // that sends too much is banned.
 const STICKERS_PER_DAY = 5;
 const DAILY = new SenderLimit(STICKERS_PER_DAY, 24 * 60 * 60 * 1000);
+// The same for Status clips. The site allows ten a day too.
+const CLIPS_PER_DAY = 10;
+const DAILY_CLIPS = new SenderLimit(CLIPS_PER_DAY, 24 * 60 * 60 * 1000);
+// A clip is up to 16 MB. A send stuck longer than this must not hold up the queue.
+const CLIP_SEND_TIMEOUT_MS = 3 * 60 * 1000;
 // Never more waiting than this; past it new requests are refused.
 const MAX_QUEUE = 300;
 // A pause between sends, so the number does not look like it is flooding.
@@ -96,7 +110,7 @@ function readState() {
 
 // ---- what the site reads ---------------------------------------------------
 
-let status = { ready: false, invite: null, reason: "starting" };
+let status = { ready: false, invite: null, number: null, reason: "starting" };
 
 async function publishStatus() {
   try {
@@ -317,7 +331,9 @@ async function ensureGroup() {
     jid = await createGroup();
     invite = await inviteFor(jid);
   }
-  setStatus({ ready: true, invite, reason: null });
+  // The site offers Status clips only when it knows the number to send people to.
+  const number = ANSWER_DIRECT ? numberOf(sock.user?.id) : null;
+  setStatus({ ready: true, invite, number, reason: null });
   log(`ready, invite ${invite}`);
 }
 
@@ -333,13 +349,18 @@ function senderOf(m) {
   return (m.key.participant || m.key.remoteJid).replace(/:[0-9]+@/, "@");
 }
 
-const LIMIT_TEXT = `That is ${STICKERS_PER_DAY} stickers today, the most we can send to one person. Send the code again tomorrow.`;
+const LIMIT_TEXT = `That is ${STICKERS_PER_DAY} stickers today, the most we can send to one person. Make a new one tomorrow.`;
+const CLIP_LIMIT_TEXT = `That is ${CLIPS_PER_DAY} clips today, the most we can send to one person. You can still save clips on the page.`;
+const CLIP_STEPS_TEXT =
+  "To post it, hold the video and tap Forward, then choose My status. Do not crop or trim it.\n\n" +
+  "If it looks blurry from another phone, save the video, send it to your own chat from your gallery with HD on, and forward that copy.";
 
-function tellLimitOnce(m, sender) {
-  if (warned.has(sender)) return false;
-  warned.add(sender);
-  setTimeout(() => warned.delete(sender), 24 * 60 * 60 * 1000).unref();
-  return true;
+async function tellLimitOnce(m, sender, text) {
+  const key = `${sender} ${text}`;
+  if (warned.has(key)) return;
+  warned.add(key);
+  setTimeout(() => warned.delete(key), 24 * 60 * 60 * 1000).unref();
+  await replyText(m, text);
 }
 
 function onMessage(m) {
@@ -357,17 +378,12 @@ function onMessage(m) {
     const sentAt = Number(m.messageTimestamp || 0);
     if (sentAt && Date.now() / 1000 - sentAt > STALE_MESSAGE_S) return;
 
-    const sender = senderOf(m);
-    if (!BURST.take(sender)) return;
-    if (!DAILY.allowed(sender)) {
-      if (tellLimitOnce(m, sender)) enqueue({ m, kind: "limit" });
-      return;
-    }
+    if (!BURST.take(senderOf(m))) return;
     if (queue.length >= MAX_QUEUE) {
       log("queue full, dropping a request");
       return;
     }
-    enqueue({ m, kind: "sticker", code });
+    enqueue({ m, code });
   } catch (err) {
     log("message handling failed:", err?.message || err);
   }
@@ -390,11 +406,7 @@ async function pump() {
       }
       const item = queue.shift();
       try {
-        if (item.kind === "limit") {
-          await replyText(item.m, LIMIT_TEXT);
-        } else {
-          await deliver(item.m, item.code);
-        }
+        await deliver(item.m, item.code);
       } catch (err) {
         log("send failed:", err?.message || err);
       }
@@ -424,18 +436,16 @@ async function react(m, emoji) {
 async function deliver(m, code) {
   const chat = m.key.remoteJid;
   const sender = senderOf(m);
-  // Checked again here: several codes from one person can be waiting in
-  // the queue at once, and each send below counts.
-  if (!DAILY.allowed(sender)) {
-    if (tellLimitOnce(m, sender)) await replyText(m, LIMIT_TEXT);
-    return;
-  }
+  // Checked here and not when the message arrives: several codes from one
+  // person can be waiting in the queue at once, and each send counts.
+  if ((await codeKind(STORE, code)) === "clip") return deliverClip(m, code, sender);
+  if (!DAILY.allowed(sender)) return tellLimitOnce(m, sender, LIMIT_TEXT);
   const folder = await claimSticker(STORE, code);
   if (!folder) {
     await react(m, "❌");
     await replyText(
       m,
-      `That code has run out or was already used. Make a new sticker at ${PAGE} and send the new code.`,
+      `That code has run out or was already used. Make a new sticker at ${PAGE}, or a new Status clip at ${CLIP_PAGE}, and send the new code.`,
     );
     return;
   }
@@ -469,6 +479,64 @@ async function deliver(m, code) {
     await react(m, "⚠️");
     await replyText(m, "That did not go through. Send the same code again in a minute.");
   }
+}
+
+/** The small picture shown before the clip is downloaded. Baileys tries itself without one. */
+async function thumbnail(file) {
+  try {
+    const { stdout } = await promisify(execFile)(
+      "ffmpeg",
+      ["-v", "error", "-protocol_whitelist", "file,pipe", "-f", "mp4", "-i", file, "-frames:v", "1",
+        "-vf", "scale=96:-2", "-q:v", "6", "-f", "mjpeg", "pipe:1"],
+      { timeout: 20_000, maxBuffer: 1024 * 1024, encoding: "buffer" },
+    );
+    return stdout.toString("base64");
+  } catch (err) {
+    log("no thumbnail:", err?.message || err);
+    return undefined;
+  }
+}
+
+function withTimeout(work, ms) {
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error("timed out")), ms);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
+async function deliverClip(m, code, sender) {
+  const chat = m.key.remoteJid;
+  if (chat.endsWith("@g.us")) {
+    // Everyone in the group would see the video. The code is left unused.
+    await replyText(m, "That code is for a video, so we only send it in a private chat. Use the Open WhatsApp button on the page.");
+    return;
+  }
+  if (!DAILY_CLIPS.allowed(sender)) return tellLimitOnce(m, sender, CLIP_LIMIT_TEXT);
+  const folder = await claimSticker(STORE, code);
+  if (!folder) {
+    await replyText(m, `That code has run out or was already used. Make a new clip at ${CLIP_PAGE} and send the new code.`);
+    return;
+  }
+  try {
+    const file = path.join(folder, "clip.mp4");
+    const meta = JSON.parse(await fsp.readFile(path.join(folder, "meta.json"), "utf8"));
+    const content = clipContent(file, meta, await thumbnail(file));
+    const message = await withTimeout(sock.sendMessage(chat, content), CLIP_SEND_TIMEOUT_MS);
+    sent.set(message.key.id, message.message);
+    if (sent.size > 500) sent.delete(sent.keys().next().value);
+    log(`sent clip ${code} (${meta.width}x${meta.height}, ${content.seconds} s)`);
+  } catch (err) {
+    log(`sending clip ${code} failed:`, err?.message || err);
+    await releaseSticker(STORE, folder, code);
+    await replyText(m, "That did not go through. Send the same code again in a minute.");
+    return;
+  }
+  const first = DAILY_CLIPS.recent(sender).length === 0;
+  DAILY_CLIPS.record(sender);
+  await fsp.rm(folder, { recursive: true, force: true }).catch(() => {});
+  // Once a day is enough: every message counts against the number.
+  if (first) await replyText(m, CLIP_STEPS_TEXT);
 }
 
 // ---- housekeeping ----------------------------------------------------------

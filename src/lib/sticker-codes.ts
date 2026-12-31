@@ -9,6 +9,8 @@
 //   <store>/codes/<code>/sticker.webp   the animated picture
 //   <store>/codes/<code>/sound.ogg      its sound (missing for a silent video)
 //   <store>/codes/<code>/meta.json      when it expires, whether it has sound
+//   <store>/codes/<code>/clip.mp4       instead of a sticker: a Status clip,
+//                                       only ever sent in a private chat
 //   <store>/bot-status.json             written by the bot every minute
 //
 // Kept free of the app's own imports so the tests can load it directly.
@@ -47,7 +49,8 @@ export function stickerStoreDir(): string {
     : "/var/lib/pasteandsave/stickers";
 }
 
-export type BotStatus = { invite: string };
+/** number is the bot's own, digits only; null from a bot that cannot send clips. */
+export type BotStatus = { invite: string; number: string | null };
 
 let statusCache: { dir: string; at: number; value: BotStatus | null } | null = null;
 
@@ -62,7 +65,8 @@ export function readBotStatus(dir = stickerStoreDir(), now = Date.now()): BotSta
     const raw = JSON.parse(fs.readFileSync(path.join(dir, "bot-status.json"), "utf8")) as Record<string, unknown>;
     const fresh = typeof raw.updatedAt === "number" && now - raw.updatedAt < STATUS_FRESH_MS;
     if (raw.ready === true && fresh && typeof raw.invite === "string" && INVITE_PATTERN.test(raw.invite)) {
-      value = { invite: raw.invite };
+      const number = typeof raw.number === "string" && /^[1-9][0-9]{7,14}$/.test(raw.number) ? raw.number : null;
+      value = { invite: raw.invite, number };
     }
   } catch {
     value = null;
@@ -78,6 +82,8 @@ export function resetBotStatusCache(): void {
 
 export type SavedSticker = { code: string; expiresAt: number };
 
+type StoredFile = { name: string; data: Buffer };
+
 /**
  * Files a finished sticker under a new code. The folder is written under a
  * temporary name and renamed into place, so the bot never sees half of one.
@@ -87,6 +93,39 @@ export async function saveStickerCode(
   files: { webp: Buffer; ogg: Buffer | null },
   dir = stickerStoreDir(),
   now = Date.now(),
+): Promise<SavedSticker | null> {
+  const stored: StoredFile[] = [{ name: "sticker.webp", data: files.webp }];
+  if (files.ogg) stored.push({ name: "sound.ogg", data: files.ogg });
+  return saveUnderCode(stored, { sound: Boolean(files.ogg) }, dir, now);
+}
+
+// Clips are up to 16 MB each, so far fewer may wait: at most about 3 GB.
+const MAX_WAITING_CLIPS = 200;
+
+/**
+ * Files a Status clip under a new code. The size and length go with it: the
+ * bot states them in the message, or WhatsApp works them out by decoding the
+ * clip and may then compress it again.
+ */
+export async function saveClipCode(
+  clip: Buffer,
+  info: { width: number; height: number; seconds: number },
+  dir = stickerStoreDir(),
+  now = Date.now(),
+): Promise<SavedSticker | null> {
+  await sweepStickerCodes(dir, now);
+  const codes = path.join(dir, "codes");
+  const names = await fsp.readdir(codes).catch(() => [] as string[]);
+  const waiting = names.filter((name) => fs.existsSync(path.join(codes, name, "clip.mp4"))).length;
+  if (waiting >= MAX_WAITING_CLIPS) return null;
+  return saveUnderCode([{ name: "clip.mp4", data: clip }], { kind: "clip", ...info }, dir, now);
+}
+
+async function saveUnderCode(
+  files: StoredFile[],
+  about: Record<string, unknown>,
+  dir: string,
+  now: number,
 ): Promise<SavedSticker | null> {
   const codes = path.join(dir, "codes");
   await fsp.mkdir(codes, { recursive: true });
@@ -100,11 +139,10 @@ export async function saveStickerCode(
   const temp = path.join(codes, `.${code}.partial`);
   await fsp.mkdir(temp);
   try {
-    await fsp.writeFile(path.join(temp, "sticker.webp"), files.webp);
-    if (files.ogg) await fsp.writeFile(path.join(temp, "sound.ogg"), files.ogg);
+    for (const file of files) await fsp.writeFile(path.join(temp, file.name), file.data);
     await fsp.writeFile(
       path.join(temp, "meta.json"),
-      JSON.stringify({ v: 1, createdAt: now, expiresAt, sound: Boolean(files.ogg) }),
+      JSON.stringify({ v: 1, createdAt: now, expiresAt, ...about }),
     );
     await fsp.rename(temp, path.join(codes, code));
   } catch (err) {
@@ -161,6 +199,8 @@ export async function sweepStickerCodes(dir = stickerStoreDir(), now = Date.now(
 // beside the counts, and never leaves the server.
 
 export const STICKERS_PER_DAY = 5;
+/** Status clips are counted apart: a 5 minute video makes about ten parts. */
+export const CLIPS_PER_DAY = 10;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 type Counts = Record<string, number[]>;
@@ -222,13 +262,22 @@ export type StickerQuota =
  * When none are left, says when the oldest of the day's runs out.
  */
 export function takeStickerQuota(owner: string, dir = stickerStoreDir(), now = Date.now()): Promise<StickerQuota> {
+  return takeDaily("daily.json", STICKERS_PER_DAY, owner, dir, now);
+}
+
+/** The same for one of this visitor's daily Status clips. */
+export function takeClipQuota(owner: string, dir = stickerStoreDir(), now = Date.now()): Promise<StickerQuota> {
+  return takeDaily("daily-clips.json", CLIPS_PER_DAY, owner, dir, now);
+}
+
+function takeDaily(name: string, max: number, owner: string, dir: string, now: number): Promise<StickerQuota> {
   return serial(async () => {
     await fsp.mkdir(dir, { recursive: true });
-    const file = path.join(dir, "daily.json");
+    const file = path.join(dir, name);
     const key = createHash("sha256").update(`${await salt(dir)}:${owner}`).digest("hex").slice(0, 32);
     const counts = prune(await readCounts(file), now);
     const times = counts[key] ?? [];
-    if (times.length >= STICKERS_PER_DAY) {
+    if (times.length >= max) {
       await writeCounts(file, counts);
       return { ok: false as const, retryAt: Math.min(...times) + DAY_MS };
     }

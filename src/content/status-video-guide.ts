@@ -13,7 +13,7 @@ export const STATUS_VIDEO_PATH = `/${STATUS_VIDEO_SLUG}`;
 export const STATUS_VIDEO_META = {
   title: "WhatsApp Status Video Compressor: 1080p, Free",
   description:
-    "Compress a video for WhatsApp Status before you share it. Pick 1080p or 720p and 30 or 60 second parts. Your video never leaves your device. Free.",
+    "Compress a video for WhatsApp Status before you share it. Pick 1080p or 720p and 30 or 60 second parts. Your own device does the work. Free.",
   keywords: [
     "whatsapp status video compressor",
     "compress video for whatsapp status",
@@ -27,7 +27,7 @@ export const STATUS_VIDEO_META = {
 
 export const STATUS_VIDEO_HERO = {
   h1: "WhatsApp Status Video Compressor",
-  tagline: "Get a video ready for WhatsApp Status before you share it. It is compressed on your own device and never uploaded.",
+  tagline: "Get a video ready for WhatsApp Status before you share it. It is compressed on your own device.",
 };
 
 /** How to post the finished clip. Shown in the tool and used in the guide. */
@@ -37,10 +37,17 @@ export const STATUS_VIDEO_POST_STEPS: string[] = [
   "Choose My status and send. Do not crop or trim it.",
 ];
 
+/** The same when our WhatsApp number sends the clip. Shown in the tool while that works. */
+export const STATUS_VIDEO_WHATSAPP_STEPS: string[] = [
+  "Tap Get it on WhatsApp, then open the chat and send the code that is already typed. The clip comes back in the chat.",
+  "Hold the clip we sent you and tap Forward.",
+  "Choose My status and send. Do not crop or trim it.",
+];
+
 export const STATUS_VIDEO_STEPS: { title: string; body: string }[] = [
   {
     title: "Choose a video",
-    body: "Pick a video from your phone or computer. Nothing is uploaded. Your browser opens it right where it is.",
+    body: "Pick a video from your phone or computer. Your browser opens it right where it is, without uploading it.",
   },
   {
     title: "Pick quality and length",
@@ -68,6 +75,15 @@ export const STATUS_VIDEO_GUIDE: GuideSection[] = [
     steps: STATUS_VIDEO_POST_STEPS,
   },
   {
+    id: "on-whatsapp",
+    heading: "Get the clip on WhatsApp",
+    paragraphs: [
+      "When you share a video from your phone, WhatsApp can compress it before it is even sent. So the page can also send you the finished clip from our own WhatsApp number, and you only have to forward it. The button shows up when that number is online.",
+      "If a forwarded clip still looks blurry, save the one we sent you. Send it to your own chat from your gallery with HD switched on, then forward that copy.",
+    ],
+    steps: STATUS_VIDEO_WHATSAPP_STEPS,
+  },
+  {
     id: "what-you-get",
     heading: "What you get",
     paragraphs: [],
@@ -92,7 +108,15 @@ export const STATUS_VIDEO_GUIDE: GuideSection[] = [
 export const STATUS_VIDEO_FAQS: { q: string; a: string }[] = [
   {
     q: "Is my video uploaded?",
-    a: "No. Your browser compresses the video on your own device. It is never sent to our server.",
+    a: "Not to compress it. Your browser does that on your own device. Only when you tap Get it on WhatsApp is that finished clip sent to our server, and it is deleted there once it is delivered, or after about an hour if you never send the code.",
+  },
+  {
+    q: "What does your WhatsApp number see?",
+    a: "Your phone number and the clip, the same as anyone you chat with. It is a private chat, so other visitors do not see them, but the chat stays on our WhatsApp too. If you do not want that, use Share or Save. It is an ordinary number, not an official WhatsApp service, so it can be offline at times.",
+  },
+  {
+    q: "How many clips can I get on WhatsApp?",
+    a: "10 a day. A code works once and for one hour. Saving and sharing clips from the page has no such limit.",
   },
   {
     q: "Will my WhatsApp Status be perfectly sharp?",

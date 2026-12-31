@@ -214,6 +214,44 @@ export async function claimSticker(store, code, now = Date.now()) {
   return to;
 }
 
+/**
+ * What a waiting code is for, without taking it: "clip" for a Status video,
+ * "sticker", or null when there is no such code. A clip must never be sent to
+ * the group, so the bot has to know before it claims anything.
+ */
+export async function codeKind(store, code) {
+  if (!CODE_NAME.test(code)) return null;
+  try {
+    const meta = JSON.parse(await fsp.readFile(path.join(store, "codes", code, "meta.json"), "utf8"));
+    return meta.kind === "clip" ? "clip" : "sticker";
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The message for a Status clip. The size and length are stated because
+ * Baileys leaves them out for videos: a phone that has to work them out
+ * decodes the clip, and may then compress it again on the way to Status.
+ * There is no caption, since a forwarded one would show on the Status.
+ */
+export function clipContent(file, meta, jpegThumbnail) {
+  const content = {
+    video: { url: file },
+    mimetype: "video/mp4",
+    width: meta.width,
+    height: meta.height,
+    seconds: Math.max(1, Math.round(meta.seconds)),
+  };
+  if (jpegThumbnail) content.jpegThumbnail = jpegThumbnail;
+  return content;
+}
+
+/** The phone number in a WhatsApp id such as 94770000000:3@s.whatsapp.net, or null. */
+export function numberOf(id) {
+  return /^([1-9][0-9]{7,14})(?::[0-9]+)?@s\.whatsapp\.net$/.exec(id || "")?.[1] ?? null;
+}
+
 /** Puts a claimed sticker back, when sending it failed, so the code can be sent again. */
 export async function releaseSticker(store, claimedDir, code) {
   try {

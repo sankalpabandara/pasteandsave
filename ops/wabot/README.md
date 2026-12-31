@@ -15,6 +15,28 @@ How it fits together:
 4. Every minute it writes `bot-status.json` (ready, invite link). The site only
    hands out codes while that is fresh; otherwise it gives the MP4 alone.
 
+It also delivers clips from pasteandsave.com/whatsapp-status-video-compressor.
+Those are filed the same way, as `clip.mp4`, and are only ever sent in a
+private chat: in the group the bot refuses and leaves the code unused. The
+bot publishes its own number in `bot-status.json` so the page can open that
+chat, which makes the number public. With `ANSWER_DIRECT=0` it does not, and
+the page hides its WhatsApp button.
+
+The site's upload address needs its own nginx block, or clips over 1 MB get a
+413 (`/etc/nginx/conf.d/pasteandsave.conf`):
+
+```nginx
+location = /api/sticker/clip {
+    client_max_body_size 17m;
+    proxy_pass http://127.0.0.1:4100;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 120s;
+}
+```
+
 It runs as a linked device of a **spare** WhatsApp number. This is an
 unofficial client, which WhatsApp's terms do not allow, and numbers used this
 way can be banned. Never link the main number.

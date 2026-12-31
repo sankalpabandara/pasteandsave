@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
 };
 
-const LAST_UPDATED = "December 25, 2026";
+const LAST_UPDATED = "December 31, 2026";
 
 function Section({
   title,
@@ -95,6 +95,18 @@ export default function PrivacyPage() {
             abandoned download are removed automatically, and nothing is kept
             for longer than about fifteen minutes. We do not keep copies, and we
             do not inspect the contents of what you download.
+          </p>
+        </Section>
+
+        <Section title="Stickers and clips sent on WhatsApp">
+          <p>
+            When you ask for a sticker or a Status clip on WhatsApp, the finished file waits on our server under a code
+            that works once. We delete it once it is delivered, or after about an hour if the code is never sent.
+          </p>
+          <p>
+            When you send the code, our WhatsApp number sees your phone number and your message, like anyone you chat
+            with. Stickers are posted in our group, where other members can see them. Status clips are sent only in a
+            private chat. The messages stay in WhatsApp on our side too.
           </p>
         </Section>
 
@@ -210,6 +222,7 @@ export default function PrivacyPage() {
           <ul className="list-disc space-y-1 pl-5">
             <li>Submitted links: cached in memory for about ten minutes.</li>
             <li>Downloaded files: deleted after delivery, within fifteen minutes at most.</li>
+            <li>Stickers and clips waiting for WhatsApp: deleted after delivery, or after about an hour.</li>
             <li>Server and error logs: kept for operating the service.</li>
             <li>Questions from AI assistants: answered and not stored.</li>
             <li>Accounts, download history, payment details: none, because there are none.</li>
