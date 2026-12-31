@@ -32,7 +32,6 @@ import makeWASocket, {
 } from "baileys";
 import {
   SenderLimit,
-  addSoundStickerFields,
   checkSoundStickerEncoding,
   claimSticker,
   clipContent,
@@ -127,7 +126,6 @@ function setStatus(next) {
 
 // ---- the protocol fields ---------------------------------------------------
 
-addSoundStickerFields(proto);
 try {
   checkSoundStickerEncoding(proto);
 } catch (err) {
@@ -176,7 +174,7 @@ async function connect() {
       const hit = groupCache.get(jid);
       return hit && Date.now() - hit.at < 5 * 60 * 1000 ? hit.meta : undefined;
     },
-    getMessage: async (key) => sent.get(key.id),
+    getMessage: async (key) => (key.fromMe ? sent.get(key.id) : undefined),
   });
   sock = socket;
   let askedForCode = false;
@@ -352,6 +350,7 @@ function senderOf(m) {
 const LIMIT_TEXT = `That is ${STICKERS_PER_DAY} stickers today, the most we can send to one person. Make a new one tomorrow.`;
 const CLIP_LIMIT_TEXT = `That is ${CLIPS_PER_DAY} clips today, the most we can send to one person. You can still save clips on the page.`;
 const CLIP_STEPS_TEXT =
+  "First time only: in WhatsApp open Settings, Storage and data, and set Media upload quality to HD.\n\n" +
   "To post it, hold the video and tap Forward, then choose My status. Do not crop or trim it.\n\n" +
   "If it looks blurry from another phone, save the video, send it to your own chat from your gallery with HD on, and forward that copy.";
 

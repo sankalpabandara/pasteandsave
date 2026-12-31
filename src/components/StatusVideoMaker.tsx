@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import AdSlot from "@/components/ads/AdSlot";
-import { STATUS_VIDEO_POST_STEPS, STATUS_VIDEO_WHATSAPP_STEPS } from "@/content/status-video-guide";
+import { STATUS_VIDEO_HD_SETTING, STATUS_VIDEO_POST_STEPS, STATUS_VIDEO_WHATSAPP_STEPS } from "@/content/status-video-guide";
 import {
   STATUS_MAX_SECONDS,
   STATUS_PART_SECONDS,
@@ -489,6 +489,7 @@ export default function StatusVideoMaker() {
                   <li key={s}>{s}</li>
                 ))}
               </ol>
+              <p className="mt-2 text-sm text-neutral-700 dark:text-neutral-300">{STATUS_VIDEO_HD_SETTING}</p>
               <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
                 WhatsApp can still compress it again on some phones, so try one part first.
               </p>

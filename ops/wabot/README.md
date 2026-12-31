@@ -64,9 +64,9 @@ pm2 restart pasteandsave-wabot || pm2 start ecosystem.config.cjs
 pm2 save
 ```
 
-`selftest.mjs` must print `ok`. It checks that the two message fields WhatsApp
-uses for sticker sound still encode with the installed Baileys; the bot runs
-the same check at start and stays offline if it fails.
+`selftest.mjs` must print `ok`. It checks that sticker sound still encodes with
+the installed Baileys, and that clips carry their size, length and streaming
+data. The bot checks the sticker part at start and stays offline if it fails.
 
 ## Linking the spare number (first time, or after a log out)
 

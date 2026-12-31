@@ -44,6 +44,10 @@ export const STATUS_VIDEO_WHATSAPP_STEPS: string[] = [
   "Choose My status and send. Do not crop or trim it.",
 ];
 
+/** WhatsApp's own setting. It matters for every way of posting. */
+export const STATUS_VIDEO_HD_SETTING =
+  "First time only: in WhatsApp open Settings, then Storage and data, and set Media upload quality to HD.";
+
 export const STATUS_VIDEO_STEPS: { title: string; body: string }[] = [
   {
     title: "Choose a video",
@@ -71,7 +75,7 @@ export const STATUS_VIDEO_GUIDE: GuideSection[] = [
   {
     id: "post-it",
     heading: "How to post the clip",
-    paragraphs: ["How you post matters as much as the file. Saving, cropping or trimming the clip in WhatsApp can make it compress the clip again."],
+    paragraphs: ["How you post matters as much as the file. Saving, cropping or trimming the clip in WhatsApp can make it compress the clip again.", STATUS_VIDEO_HD_SETTING],
     steps: STATUS_VIDEO_POST_STEPS,
   },
   {

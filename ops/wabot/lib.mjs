@@ -42,50 +42,6 @@ export function messageText(message) {
   );
 }
 
-// Field numbers WhatsApp uses for a sticker with sound, which the protocol
-// definitions shipped with Baileys 7.0.1 do not have yet:
-//
-//   Message.audioStickerMessage    = 134  (a FutureProofMessage)
-//   StickerMessage.audioMessage    = 26   (an AudioMessage)
-//
-// A tag is the field number shifted left three bits, plus 2 for a
-// length-delimited value.
-const AUDIO_STICKER_TAG = (134 << 3) | 2; // 1074
-const STICKER_AUDIO_TAG = (26 << 3) | 2; // 210
-
-/**
- * Teaches Baileys' generated encoders the two missing fields, in memory. The
- * generated code calls these encoders by looking them up on the same objects
- * each time, so nested messages pick the wrappers up too. Nothing on disk is
- * changed, so reinstalling the package cannot undo it silently: the self
- * check below runs at every start.
- */
-export function addSoundStickerFields(proto) {
-  const Message = proto.Message;
-  if (Message.__soundSticker) return;
-
-  const encodeMessage = Message.encode;
-  Message.encode = function encode(m, w) {
-    const writer = encodeMessage.call(this, m, w);
-    if (m.audioStickerMessage != null) {
-      Message.FutureProofMessage.encode(m.audioStickerMessage, writer.uint32(AUDIO_STICKER_TAG).fork()).ldelim();
-    }
-    return writer;
-  };
-
-  const Sticker = Message.StickerMessage;
-  const encodeSticker = Sticker.encode;
-  Sticker.encode = function encode(m, w) {
-    const writer = encodeSticker.call(this, m, w);
-    if (m.audioMessage != null) {
-      Message.AudioMessage.encode(m.audioMessage, writer.uint32(STICKER_AUDIO_TAG).fork()).ldelim();
-    }
-    return writer;
-  };
-
-  Object.defineProperty(Message, "__soundSticker", { value: true });
-}
-
 /**
  * The message content for a sticker that plays sound: the sticker, with the
  * audio inside it, wrapped the way WhatsApp's own app wraps it. context is
@@ -154,7 +110,7 @@ function only(fields, number) {
 }
 
 /**
- * Encodes a sample sound sticker with the patched encoders and walks the
+ * Encodes a sample sound sticker with the installed Baileys and walks the
  * bytes back: Message 134 > FutureProofMessage 1 > Message 26 (the sticker)
  * > StickerMessage 26 (its audio) > AudioMessage 1 (the audio's address).
  * Throws with the reason when any step is missing.
