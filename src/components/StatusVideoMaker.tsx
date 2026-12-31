@@ -423,14 +423,12 @@ export default function StatusVideoMaker() {
                   </p>
                 </div>
                 <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
-                  {canShare && (
+                  {/* A shared clip is uploaded by the phone, and WhatsApp compresses it
+                      again. So Share is only here while our number cannot send it. */}
+                  {canShare && !onWhatsApp && (
                     <button
                       type="button"
-                      className={
-                        onWhatsApp
-                          ? SECONDARY
-                          : "flex min-h-11 items-center justify-center rounded-xl bg-violet-600 px-5 text-sm font-semibold text-white transition-colors hover:bg-violet-700"
-                      }
+                      className="flex min-h-11 items-center justify-center rounded-xl bg-violet-600 px-5 text-sm font-semibold text-white transition-colors hover:bg-violet-700"
                       onClick={() => void share(clip.file)}
                     >
                       Share

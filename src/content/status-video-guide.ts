@@ -116,7 +116,7 @@ export const STATUS_VIDEO_FAQS: { q: string; a: string }[] = [
   },
   {
     q: "What does your WhatsApp number see?",
-    a: "Your phone number and the clip, the same as anyone you chat with. It is a private chat, so other visitors do not see them, but the chat stays on our WhatsApp too. If you do not want that, use Share or Save. It is an ordinary number, not an official WhatsApp service, so it can be offline at times.",
+    a: "Your phone number and the clip, the same as anyone you chat with. It is a private chat, so other visitors do not see them, but the chat stays on our WhatsApp too. If you do not want that, use Save. It is an ordinary number, not an official WhatsApp service, so it can be offline at times.",
   },
   {
     q: "How many clips can I get on WhatsApp?",
