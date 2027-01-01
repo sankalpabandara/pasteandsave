@@ -134,8 +134,12 @@ data. The bot checks the sticker part at start and stays offline if it fails.
 4. When the log says `ready, invite https://chat.whatsapp.com/...` the bot made
    the group "PasteAndSave Stickers" and the site starts handing out codes.
 
-If the phone removes the linked device, the log says so. Delete
+If the phone or WhatsApp removes the linked device, the log says so. Delete
 `/var/lib/pasteandsave/wabot-auth` and link again.
+
+`ops/health-watchdog.sh` looks every two minutes and sends an alert at once when
+the number was removed, and after 15 minutes when the bot is away for another
+reason. It repeats either one once a day at most.
 
 ## Groups
 

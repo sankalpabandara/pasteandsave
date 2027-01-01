@@ -19,6 +19,14 @@ ALERT_STATE_DIR="${ALERT_STATE_DIR:-/var/lib/pasteandsave/alerts}"
 ALERT_COOLDOWN_MIN="${ALERT_COOLDOWN_MIN:-30}"
 ALERT_FROM="${ALERT_FROM:-pasteandsave@$(hostname -f 2>/dev/null || hostname)}"
 
+# One marker per distinct subject; touched only after a real send attempt.
+alert_marker() {
+  printf '%s/%s\n' "$ALERT_STATE_DIR" "$(printf '%s' "$1" | tr -cd '[:alnum:]' | cut -c1-48)"
+}
+
+# forget_alert <subject>: it is over, so the next one is not held back.
+forget_alert() { rm -f "$(alert_marker "$1")"; }
+
 # send_alert <subject> <body> [--force]
 send_alert() {
   local subject="$1" body="$2" force="${3:-}"
@@ -27,10 +35,8 @@ send_alert() {
 
   mkdir -p "$ALERT_STATE_DIR" 2>/dev/null
 
-  # One marker per distinct subject; touched only after a real send attempt.
-  local key marker
-  key="$(printf '%s' "$subject" | tr -cd '[:alnum:]' | cut -c1-48)"
-  marker="$ALERT_STATE_DIR/$key"
+  local marker
+  marker="$(alert_marker "$subject")"
 
   if [ "$force" != "--force" ] && [ -f "$marker" ]; then
     local age_min

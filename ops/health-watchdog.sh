@@ -32,10 +32,14 @@ alert() { send_alert "$1" "$2"; }
 . "$(dirname "$0")/lib-app.sh"
 # shellcheck source=/dev/null
 . "$(dirname "$0")/lib-exposure.sh"
+# shellcheck source=/dev/null
+. "$(dirname "$0")/lib-whatsapp.sh"
 
 # First, and whatever the site's health: an open container is a problem even
 # while the site is answering perfectly.
 check_public_containers
+# The same for our WhatsApp number, which has nothing to do with the site's health.
+check_whatsapp
 
 # The port comes from ecosystem.config.js. This used to default to 3000 after
 # the app had moved to 4100, so every check failed, and once the daily counter
