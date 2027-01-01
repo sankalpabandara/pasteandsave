@@ -22,6 +22,7 @@ import {
 } from "../src/lib/campaign-rules.ts";
 import {
   VISIT_TTL_MS,
+  canHavePosted,
   canMove,
   catchUp,
   codeMessage,
@@ -40,6 +41,7 @@ import {
   sweepCampaign,
 } from "../src/lib/campaign-store.ts";
 import { CAMPAIGN_LANGS, CAMPAIGN_WORDS, EDITABLE_WORDS, FILM_CAPTION, FILM_MESSAGE } from "../src/content/campaign.ts";
+import { shareKind, whatsAppWith } from "../src/lib/share-kind.ts";
 import { findUnlock } from "../ops/wabot/campaign.mjs";
 
 const temp = (t) => {
@@ -61,7 +63,7 @@ const ORDER = {
 // ---- who is asked
 
 const running = { ...CAMPAIGN_DEFAULTS, on: true };
-const facts = { secret: true, film: true, bot: true, films: 0, country: "LK", access: false };
+const facts = { secret: true, film: true, country: "LK", access: false };
 const because = (settings = {}, other = {}, now = 1000) => openBecause({ ...running, ...settings }, { ...facts, ...other }, now);
 
 test("only a first visit from a chosen country is asked", () => {
@@ -78,9 +80,8 @@ test("whatever is missing on our side opens the page", () => {
   assert.equal(because({ from: 1000, until: 1001 }), null);
   assert.equal(because({}, { secret: false }), "secret");
   assert.equal(because({}, { film: false }), "film");
-  assert.equal(because({}, { bot: false }), "bot");
-  assert.equal(because({ filmsPerDay: 10 }, { films: 9 }), null);
-  assert.equal(because({ filmsPerDay: 10 }, { films: 10 }), "full");
+  // Our WhatsApp being away, or out of films for the day, opens nothing.
+  assert.equal(because({ filmsPerDay: 1 }, { bot: false, films: 10 }), null);
 });
 
 test("settings survive any file, and only safe ones are kept", (t) => {
@@ -219,10 +220,12 @@ test("the button is noted once for each code", async (t) => {
 test("no step can be skipped or made up, and what the bot writes out of order is passed over", async (t) => {
   const dir = temp(t);
   for (const to of ["CODE_RECEIVED", "VIDEO_SENT", "VIDEO_DELIVERED", "USER_SHARE_CONFIRMED", "ACCESS_UNLOCKED"]) {
-    assert.equal(canMove("CAMPAIGN_LOCKED", to, null), false, to);
+    assert.equal(canMove("CAMPAIGN_LOCKED", to, false), false, to);
   }
-  assert.equal(canMove("VIDEO_DELIVERED", "ACCESS_UNLOCKED", "delivered"), false, "not without saying so");
-  assert.equal(canMove("ACCESS_UNLOCKED", "CODE_ISSUED", "delivered"), false);
+  assert.equal(canMove("VIDEO_DELIVERED", "ACCESS_UNLOCKED", true), false, "not without saying so");
+  assert.equal(canMove("ACCESS_UNLOCKED", "CODE_ISSUED", true), false);
+  // The old way around the lock is gone, also for somebody who still has an old page open.
+  for (const from of ["CAMPAIGN_LOCKED", "CODE_ISSUED", "VIDEO_DELIVERED"]) assert.equal(canMove(from, "ACCESS_GRANTED_WITHOUT_SHARING", true), false);
 
   const { cookie, visit } = await startVisit(dir, { campaign: "a 1" });
   bot(dir, visit, { t: 1, s: "ACCESS_UNLOCKED" }, { t: 2, s: "USER_SHARE_CONFIRMED" }, { t: 3, s: "NO_SUCH_STATE" });
@@ -233,7 +236,7 @@ test("no step can be skipped or made up, and what the bot writes out of order is
   assert.equal(await readVisit(dir, "0".repeat(32)), null, "a visit nobody made");
 });
 
-test("going on without sharing works at any time, once", async (t) => {
+test("the film can be taken straight from the page at any time, and only that opens the lock", async (t) => {
   const dir = temp(t);
   const lines = [
     [],
@@ -245,11 +248,52 @@ test("going on without sharing works at any time, once", async (t) => {
   for (const written of lines) {
     const { visit } = await startVisit(dir, { campaign: "a 1" });
     bot(dir, await issueCode(dir, visit, ORDER, LIMITS), ...written);
-    const v = await moveVisit(dir, visit, ["ACCESS_GRANTED_WITHOUT_SHARING"]);
-    assert.equal(v.state, "ACCESS_GRANTED_WITHOUT_SHARING");
+    await noteVisit(dir, visit, "direct");
+    assert.equal((await moveVisit(dir, visit, ["USER_SHARE_CONFIRMED", "ACCESS_UNLOCKED"])).state, "ACCESS_UNLOCKED");
   }
+  // Without any code, as while our WhatsApp is away.
   const { visit } = await startVisit(dir, { campaign: "a 1" });
-  assert.equal((await moveVisit(dir, visit, ["ACCESS_GRANTED_WITHOUT_SHARING"])).state, "ACCESS_GRANTED_WITHOUT_SHARING", "before any code");
+  const share = () => moveVisit(dir, visit, ["USER_SHARE_CONFIRMED", "ACCESS_UNLOCKED"]);
+  assert.equal((await share()).state, "CAMPAIGN_LOCKED", "never took the film");
+  await noteVisit(dir, visit, "direct");
+  assert.equal((await noteVisit(dir, visit, "back")).direct, null, "closed the share menu again");
+  assert.equal((await share()).state, "CAMPAIGN_LOCKED");
+  await noteVisit(dir, visit, "direct");
+  assert.equal((await share()).state, "ACCESS_UNLOCKED");
+});
+
+test("nobody is through sooner than a film can be posted", async (t) => {
+  const dir = temp(t);
+  const now = Date.now();
+  const { visit } = await startVisit(dir, { campaign: "a 1" }, now);
+  assert.equal(canHavePosted(visit, now + HOUR), false, "has no film");
+  const v = await issueCode(dir, visit, ORDER, LIMITS, now);
+  // The first word of it counts, not the one that the phone has it.
+  bot(dir, v, { t: now, s: "CODE_RECEIVED" }, { t: now, s: "VIDEO_SEND_PENDING" }, { t: now + 1000, s: "VIDEO_SENT" }, { t: now + 9000, s: "VIDEO_DELIVERED" });
+  const sent = await moveVisit(dir, v, []);
+  assert.deepEqual([10_999, 11_000].map((ms) => canHavePosted(sent, now + ms)), [false, true]);
+
+  const { visit: other } = await startVisit(dir, { campaign: "a 1" }, now);
+  await noteVisit(dir, other, "direct", now);
+  const again = await noteVisit(dir, other, "direct", now + 5000);
+  assert.deepEqual([12_999, 13_000].map((ms) => canHavePosted(again, now + ms)), [false, true], "the last time counts");
+  const acted = (await startVisit(dir, { campaign: "a 1", preview: "act" }, now)).visit;
+  assert.equal(canHavePosted(acted, now), true);
+});
+
+test("every browser gets a way to share that it has", () => {
+  const chrome = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36";
+  const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 27_3_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1";
+  const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15";
+  const windows = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36";
+  const kind = (agent, files, touchPoints = 5) => shareKind({ agent, files, touchPoints });
+  assert.equal(kind(chrome, true), "film");
+  assert.equal(kind(iphone, true), "film only");
+  assert.equal(kind(mac, true), "film only", "an iPad");
+  for (const inside of [chrome, iphone]) assert.equal(kind(inside, false), "link", "a browser inside another app");
+  // The share menu of a computer has no Status in it.
+  for (const computer of [mac, windows]) assert.equal(kind(computer, true, 0), "file");
+  assert.equal(new URL(whatsAppWith("a & b\n❤️")).searchParams.get("text"), "a & b\n❤️");
 });
 
 test("codes: one at a time, a few for each visit, and they run out", async (t) => {
@@ -347,8 +391,8 @@ test("visits are forgotten after two days, and only their steps are kept, withou
   await moveVisit(dir, a, ["USER_SHARE_CONFIRMED", "ACCESS_UNLOCKED"]);
   await noteVisit(dir, a, "opened");
   await noteVisit(dir, a, "made");
-  // Somebody who went on without sharing while the film was under way: it arrived all the same.
-  const b = await walk(null, { t: now, n: "tapped" }, ...sent.slice(0, 2), { t: now, s: "ACCESS_GRANTED_WITHOUT_SHARING" }, ...sent.slice(2));
+  // Somebody who took the film from the page while ours was under way: it arrived all the same.
+  const b = await walk(null, { t: now, n: "tapped" }, ...sent.slice(0, 2), { t: now, n: "direct" }, { t: now, n: "back" }, { t: now, n: "direct" }, { t: now, s: "USER_SHARE_CONFIRMED" }, { t: now, s: "ACCESS_UNLOCKED" }, ...sent.slice(2));
   // A new code before anybody tapped is our own doing. After a tap it was asked for.
   for (const tap of [[], [{ t: now, n: "tapped" }]]) await issueCode(dir, await walk(null, ...tap), ORDER, LIMITS, now);
   await walk("live", { t: now, n: "tapped" }, ...sent);
@@ -356,7 +400,9 @@ test("visits are forgotten after two days, and only their steps are kept, withou
   await countOne(dir, "a 1", "eligible", now);
   await countOne(dir, "a 1", "eligible", now);
   await countOne(dir, "a 1", "referral", now);
-  const expected = { eligible: 2, referral: 1, shown: 4, tapped: 3, issued: 4, again: 1, received: 2, sent: 2, delivered: 2, shared: 1, skipped: 1, opened: 1, made: 1 };
+  // A step that is not counted any more.
+  fs.appendFileSync(path.join(dir, "campaign", "past.jsonl"), `${JSON.stringify({ t: now, c: "a 1", k: ["skipped"] })}\n`);
+  const expected = { eligible: 2, referral: 1, shown: 4, tapped: 3, issued: 4, again: 1, received: 2, sent: 2, delivered: 2, direct: 1, shared: 2, opened: 1, made: 1 };
   assert.deepEqual(await countVisits(dir, "a 1", now - 1000), expected);
   assert.equal((await countVisits(dir, "a 2", now - 1000)).shown, 0, "another campaign");
   assert.equal((await countVisits(dir, "a 1", now + 1000, now + 2000)).shown, 0, "another time");
@@ -403,18 +449,16 @@ test("the texts given by the owner are used letter for letter", () => {
     "ea63741e93627bc4", // headline
     "37882f9713da812f", // body
     "d3f6249b331b390e", // get
-    "4b72ed543529447f", // skip
     "77b20729aa7f7c4c", // sending
     "f72352fab852d0c2", // sent
     "f6cb944296c80c30", // next
     "d3a137a663a8b71f", // confirm
-    "f5b4e024c110ddff", // skipAfter
     "32fdc47e191f626b", // done
   ];
   const print = (text) => createHash("sha256").update(text).digest("hex").slice(0, 16);
   const si = CAMPAIGN_WORDS.si;
   assert.deepEqual(
-    [FILM_CAPTION, FILM_MESSAGE, si.headline, si.body, si.get, si.skip, si.sending, si.sent, si.next, si.confirm, si.skipAfter, si.done].map(print),
+    [FILM_CAPTION, FILM_MESSAGE, si.headline, si.body, si.get, si.sending, si.sent, si.next, si.confirm, si.done].map(print),
     approved,
   );
 });
@@ -426,15 +470,15 @@ test("the film's caption and the visitor's own message stay apart", () => {
 });
 
 test("every language has every word, and none of them claims what we cannot know", () => {
+  assert.equal(CAMPAIGN_LANGS[0], "en");
   const names = Object.keys(CAMPAIGN_WORDS.si).sort();
   for (const lang of CAMPAIGN_LANGS) {
     const words = CAMPAIGN_WORDS[lang];
     assert.deepEqual(Object.keys(words).sort(), names, lang);
     for (const word of EDITABLE_WORDS) assert.ok(words[word], `${lang} ${word}`);
-    assert.equal(words.steps.length, 4);
     const all = Object.values(words).flat().join("\n");
     assert.ok(Object.values(words).flat().every((text) => text.trim()), lang);
-    assert.doesNotMatch(all, /verif|guarantee|unlimited|forever|hurry|only today|last chance/i, lang);
+    assert.doesNotMatch(all, /verif|guarantee|unlimited|forever|hurry|only today|last chance|without sharing|another way/i, lang);
     // A dash is only in the two approved buttons.
     assert.ok(all.replaceAll("Video — Continue", "").search(/[–—]| - /) < 0, `${lang} has a dash`);
   }

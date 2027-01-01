@@ -37,13 +37,18 @@ function standing(because: OpenBecause | null, settings: CampaignSettings, when:
       return ["problem", `On, but not running: the server has no secret to sign with. ${open}.`];
     case "film":
       return ["problem", `On, but not running: the film ${settings.film} cannot be used. ${open}.`];
-    case "bot":
-      return ["problem", `On, but not running: our WhatsApp is not connected, or its program is an older one. ${open} until it is back.`];
-    case "full":
-      return ["watch", `On, and today's ${num(settings.filmsPerDay)} films are used up. ${open} until some of them are a day old.`];
     default:
-      return ["good", `Running. New visitors from ${settings.countries.map((c) => country.of(c) ?? c).join(", ")} see the campaign first.`];
+      return ["good", `Running. The compressor is locked for new visitors from ${settings.countries.map((c) => country.of(c) ?? c).join(", ")}.`];
   }
+}
+
+/** Where people get the film right now. */
+function filmFrom(side: { bot: boolean; films: number }, settings: CampaignSettings): string {
+  const page = "People share the film straight from the page";
+  if (!settings.chat) return `${page}, as set below.`;
+  if (!side.bot) return `Our WhatsApp is not connected. ${page} until it is back.`;
+  if (side.films >= settings.filmsPerDay) return `Today's ${num(settings.filmsPerDay)} films are used up. ${page} until some of them are a day old.`;
+  return `Our WhatsApp is connected and sends the film. ${num(side.films)} of ${num(settings.filmsPerDay)} sent in the last 24 hours.`;
 }
 
 type Props = { searchParams: Promise<{ [key: string]: string | string[] | undefined }> };
@@ -65,9 +70,8 @@ export default async function CampaignPage({ searchParams }: Props) {
     { label: "Sent us the code", visits: counts.received },
     { label: "WhatsApp took the film from us", visits: counts.sent },
     { label: "The film reached the phone", visits: counts.delivered, note: "A phone that is off or hides it can be missing here." },
-    { label: "Said they shared it", visits: counts.shared, note: "Their own word. WhatsApp does not tell anybody, so it is not checked." },
-    { label: "Went on without sharing", visits: counts.skipped },
-    { label: "Got to the compressor, both ways", visits: counts.shared + counts.skipped },
+    { label: "Took the film straight from the page", visits: counts.direct },
+    { label: "Shared it and got to the compressor", visits: counts.shared, note: "The film reached them and there was time to post it. WhatsApp does not tell anybody what is on a Status." },
     { label: "Opened a video of their own", visits: counts.opened },
     { label: "Finished a clip of their own", visits: counts.made },
   ];
@@ -89,8 +93,7 @@ export default async function CampaignPage({ searchParams }: Props) {
           <Switch on={settings.on} />
         </div>
         <p className="mt-3 text-[var(--a-soft)]">
-          {num(side.films)} of {num(settings.filmsPerDay)} films sent in the last 24 hours. Our WhatsApp is{" "}
-          {side.bot ? "connected" : "not connected"}.
+          {filmFrom(side, settings)}
         </p>
         {side.secret ? (
           <ul className="mt-4 grid gap-x-8 gap-y-3 border-t border-[var(--a-line)] pt-4 sm:grid-cols-2">
@@ -153,7 +156,7 @@ export default async function CampaignPage({ searchParams }: Props) {
         {counts.shown > 0 && (
           <p className="mt-4 border-t border-[var(--a-line)] pt-4">
             {counts.received > 0 && `Of the visits that sent us a code, ${pct(counts.sent, counts.received)} got the film. `}
-            {plural(counts.again, "visit")} asked for another code. {plural(counts.shown - counts.shared - counts.skipped, "visit")}{" "}
+            {plural(counts.again, "visit")} asked for another code. {plural(counts.shown - counts.shared, "visit")}{" "}
             stopped on the way, or can still go on.
           </p>
         )}

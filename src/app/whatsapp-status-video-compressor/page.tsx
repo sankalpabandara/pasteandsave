@@ -56,7 +56,7 @@ export default async function Page({ searchParams }: Props) {
   const asker = { headers: await headers(), cookies: await cookies() };
   const { settings, because } = await campaignGate(asker);
   const preview = previewKind(token);
-  // While the campaign runs, its panel takes the place of the compressor for the
+  // While the campaign runs, its lock takes the place of the compressor for the
   // people it is for, and the page does not hold the compressor at all.
   const panel = preview || because === null ? await campaignPanel(asker, settings, preview && { token: String(token), kind: preview }) : null;
 
@@ -98,6 +98,15 @@ export default async function Page({ searchParams }: Props) {
     },
   ];
 
+  const hero = (
+    <div className="mx-auto max-w-2xl px-4 text-center">
+      <h1 className="font-display text-balance text-3xl font-bold tracking-tight text-neutral-900 sm:text-4xl dark:text-white">
+        {STATUS_VIDEO_HERO.h1}
+      </h1>
+      <p className="mx-auto mt-3 max-w-lg text-neutral-600 dark:text-neutral-400">{STATUS_VIDEO_HERO.tagline}</p>
+    </div>
+  );
+
   return (
     <>
       {jsonLd.map((data, i) => (
@@ -105,21 +114,16 @@ export default async function Page({ searchParams }: Props) {
       ))}
       <Header path={STATUS_VIDEO_PATH} />
       <main>
-        <section className="pb-12 pt-8 sm:pb-16 sm:pt-12">
-          <div className="mx-auto max-w-2xl px-4 text-center">
-            <h1 className="font-display text-balance text-3xl font-bold tracking-tight text-neutral-900 sm:text-4xl dark:text-white">
-              {STATUS_VIDEO_HERO.h1}
-            </h1>
-            <p className="mx-auto mt-3 max-w-lg text-neutral-600 dark:text-neutral-400">{STATUS_VIDEO_HERO.tagline}</p>
-          </div>
-          <div className="mt-7">
-            {panel ? (
-              <StatusCampaign {...panel} />
-            ) : (
+        {panel ? (
+          <StatusCampaign {...panel} name={STATUS_VIDEO_HERO.h1} hero={hero} />
+        ) : (
+          <section className="pb-12 pt-8 sm:pb-16 sm:pt-12">
+            {hero}
+            <div className="mt-7">
               <StatusVideoMaker pass={newPass()} count={because === "access" && asker.cookies.has(VISIT_COOKIE)} />
-            )}
-          </div>
-        </section>
+            </div>
+          </section>
+        )}
         {settings.referral && typeof word === "string" && <CampaignVisitor word={word} />}
 
         <AdSlot slot="toolTop" className="px-4 py-6" label={label} />

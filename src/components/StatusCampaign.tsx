@@ -4,36 +4,41 @@ import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "re
 import { askCampaign } from "@/components/ask-campaign";
 import { StickerIcon } from "@/components/StickerIcons";
 import StatusVideoMaker from "@/components/StatusVideoMaker";
+import { FILM_NAME, useShareFilm } from "@/components/use-share-film";
 import { CAMPAIGN_LANGS, CAMPAIGN_LANG_NAMES, type CampaignLang, type CampaignWords } from "@/content/campaign";
 import type { CampaignAnswer } from "@/lib/campaign";
 import type { PreviewKind } from "@/lib/campaign-store";
+import { whatsAppWith } from "@/lib/share-kind";
 
-// The campaign's panel, in the place of the Status compressor. The visitor gets
-// our film on WhatsApp, shares it, comes back and goes on, or goes on without
-// sharing, and then the compressor opens right here.
+// The Status compressor, locked. The visitor puts our film on their Status, and
+// then the compressor opens right here. The film comes from our WhatsApp number,
+// or straight from this page while that number does not send it.
 //
-// Where the visit is, is kept on the server (src/lib/campaign-store.ts). This
-// only shows it. Whatever goes wrong, the way on without sharing stays.
+// Where the visit is, is kept on the server (src/lib/campaign-store.ts), and
+// only the server opens the lock. This shows where it is. There is no button
+// around it, so there must always be a way through it that works.
 
 export type StatusCampaignProps = {
   words: Record<CampaignLang, CampaignWords>;
   lang: CampaignLang;
   /** The caption that comes with the film, to copy. */
   caption: string;
-  /** Whether going on without sharing is offered. */
-  skip: boolean;
-  /** src is a light copy to watch here. about says how long and how heavy the one on WhatsApp is. */
+  /** How the film gets to the visitor, until the server has said more. */
+  way: CampaignAnswer["way"];
+  /** src is a light copy to watch and share here. about says how long it is. */
   film: { src: string; cover: string; about: string | null };
   /** The admin's link to try it out. */
   preview: { token: string; kind: PreviewKind } | null;
 };
 
-const CARD = "glass glass-hairline scroll-mt-24 rounded-2xl p-5 sm:p-6";
 const PRIMARY =
-  "flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-2.5 text-center text-base font-semibold text-balance text-white transition-colors hover:bg-violet-700 disabled:opacity-60";
+  "flex min-h-13 w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-6 py-3 text-center text-lg font-semibold text-balance text-white transition-colors hover:bg-violet-700 disabled:opacity-60";
 const SECONDARY =
-  "flex min-h-11 w-full items-center justify-center rounded-xl border border-black/15 px-4 py-2 text-center text-sm font-semibold text-balance text-neutral-800 transition-colors hover:bg-black/5 disabled:opacity-60 dark:border-white/20 dark:text-neutral-100 dark:hover:bg-white/10";
-const SMALL = "text-sm text-neutral-600 dark:text-neutral-400";
+  "flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-black/20 px-4 py-2 text-center font-semibold text-balance text-neutral-800 transition-colors hover:bg-black/5 disabled:opacity-60 dark:border-white/25 dark:text-neutral-100 dark:hover:bg-white/10";
+const QUIET = "min-h-11 text-neutral-700 underline underline-offset-2 disabled:opacity-60 dark:text-neutral-300";
+const HEADING = "mx-auto max-w-3xl text-xl font-bold text-balance text-neutral-900 sm:text-2xl dark:text-white";
+const TEXT = "mx-auto max-w-2xl leading-relaxed text-balance text-neutral-800 sm:text-lg dark:text-neutral-200";
+const SMALL = "mx-auto max-w-xl text-sm text-balance text-neutral-600 dark:text-neutral-400";
 
 // The site's own font has no Sinhala or Tamil letters. These are the ones phones and computers come with.
 const LETTERS =
@@ -41,7 +46,7 @@ const LETTERS =
 
 const PREVIEW_NOTES: Record<PreviewKind, string> = {
   act: "Preview. Nothing is sent, the steps move on by themselves.",
-  live: "Preview. The WhatsApp messages are real, and this visit is not counted.",
+  live: "Preview. What you send is real, and this visit is not counted.",
 };
 
 /** Shows something from its beginning when that is out of sight, or under the page's header. */
@@ -55,16 +60,24 @@ const rememberLang = (lang: CampaignLang) => {
   document.cookie = `pas-campaign-lang=${lang}; path=/; max-age=172800; samesite=lax`;
 };
 
-type View = "start" | "waiting" | "sending" | "sent" | "limit" | "offline";
+/** waiting, sending and sent: our number sends the film. taken: the visitor took it from the page. */
+type View = "start" | "waiting" | "sending" | "sent" | "taken";
 
 function viewOf(now: CampaignAnswer | null, away: boolean): View {
   if (!now) return "start";
-  if (now.state === "CODE_RECEIVED" || now.state === "VIDEO_SEND_PENDING") return "sending";
-  if (away) return "waiting";
+  if (now.way === "chat") {
+    if (now.state === "CODE_RECEIVED" || now.state === "VIDEO_SEND_PENDING") return "sending";
+    if (away) return "waiting";
+  }
   if (now.film) return "sent";
-  if (now.why === "limit") return "limit";
-  return now.online ? "start" : "offline";
+  return now.taken ? "taken" : "start";
 }
+
+const Padlock = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" className="size-8" fill="currentColor">
+    <path d="M7 10V7.5a5 5 0 0 1 10 0V10h.5A2.5 2.5 0 0 1 20 12.5v6a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 18.5v-6A2.5 2.5 0 0 1 6.5 10H7Zm2.2 0h5.6V7.5a2.8 2.8 0 0 0-5.6 0V10Z" />
+  </svg>
+);
 
 const WhatsAppIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" className="size-5 shrink-0" fill="currentColor">
@@ -107,25 +120,16 @@ function Copy({ text, label, done, className }: { text: string; label: string; d
 }
 
 /** The film's first picture, and the film itself in its place once it is tapped. Nothing is loaded before that. */
-function Film({
-  film,
-  words,
-  watching,
-  onWatch,
-}: {
-  film: StatusCampaignProps["film"];
-  words: CampaignWords;
-  watching: boolean;
-  onWatch: () => void;
-}) {
+function Film({ film, words }: { film: StatusCampaignProps["film"]; words: CampaignWords }) {
   const player = useRef<HTMLVideoElement>(null);
+  const [watching, setWatching] = useState(false);
   // The button is gone then, and the player has its own.
   useEffect(() => {
     if (watching) player.current?.focus();
   }, [watching]);
 
   return (
-    <div className={watching ? "mx-auto w-full max-w-64" : "relative sm:row-span-2"}>
+    <div className="relative mx-auto mt-6 w-full max-w-64">
       <video
         ref={player}
         poster={film.cover}
@@ -133,7 +137,7 @@ function Film({
         playsInline
         controls={watching}
         aria-label={words.filmLabel}
-        className="aspect-[9/16] w-full rounded-xl bg-black object-cover"
+        className="aspect-[9/16] w-full rounded-2xl bg-black object-cover"
       />
       {!watching && (
         <button
@@ -144,13 +148,13 @@ function Film({
               player.current.src = film.src;
               void player.current.play().catch(() => {});
             }
-            onWatch();
+            setWatching(true);
           }}
           aria-label={words.watch}
-          className="absolute inset-0 flex items-end rounded-xl p-2 text-white"
+          className="absolute inset-0 grid place-items-center rounded-2xl text-white"
         >
-          <span className="grid size-10 place-items-center rounded-full bg-black/65">
-            <StickerIcon name="play" className="size-6" />
+          <span className="grid size-16 place-items-center rounded-full bg-black/65">
+            <StickerIcon name="play" className="size-9" />
           </span>
         </button>
       )}
@@ -158,47 +162,58 @@ function Film({
   );
 }
 
-function Panel({
+function Lock({
   words: allWords,
   lang,
+  name,
   caption,
-  skip: offered,
+  way,
   film,
   preview,
   onLang,
   onOpen,
-}: StatusCampaignProps & { onLang: (lang: CampaignLang) => void; onOpen: (pass: string, shared: boolean) => void }) {
+}: StatusCampaignProps & { name: string; onLang: (lang: CampaignLang) => void; onOpen: (pass: string, shared: boolean) => void }) {
   const words = allWords[lang];
   const [now, setNow] = useState<CampaignAnswer | null>(null);
   // The state the visit was in when the visitor left for WhatsApp.
   const [leftAt, setLeftAt] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
-  const [trouble, setTrouble] = useState<"lost" | "wait" | null>(null);
+  const [trouble, setTrouble] = useState<"lost" | "wait" | "cookies" | "quick" | null>(null);
   // Why there is a new code without the visitor asking for one.
   const [again, setAgain] = useState<"failed" | "expired" | null>(null);
-  const [watching, setWatching] = useState(false);
 
-  const card = useRef<HTMLDivElement>(null);
+  const page = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const beginning = useRef<Promise<CampaignAnswer | null> | null>(null);
   // Answers can overtake each other. An older one never replaces a newer one.
   const turns = useRef({ asked: 0, shown: 0 });
   const answeredAt = useRef(0);
   const missed = useRef(false);
+  // The visitor took the film and the server has not heard of it: the connection can go just when WhatsApp opens.
+  const untold = useRef(false);
 
   const away = now !== null && (leftAt === now.since || (now.state === "CODE_ISSUED" && now.tapped));
   const view = viewOf(now, away);
+  const direct = (now?.way ?? way) === "direct";
 
   /** Asks the server, shows what it says, and opens the compressor when the visitor is through. */
   async function ask(said?: { do: string }): Promise<CampaignAnswer | null> {
+    // The visit is in a cookie, so without them it would begin again each time.
+    if (!navigator.cookieEnabled) {
+      setTrouble("cookies");
+      return null;
+    }
     const turn = ++turns.current.asked;
     try {
       const response = await askCampaign(said && { ...said, preview: preview?.token });
       if (response.status === 404) {
-        // The visit is gone. Begin again, unless this browser keeps no cookies at all.
-        const second = missed.current;
+        // The visit is gone, so it begins again. Twice means that the cookie does not stay.
+        if (missed.current) {
+          setTrouble("cookies");
+          return null;
+        }
         missed.current = true;
-        return ask({ do: second ? "skip" : "show" });
+        return ask({ do: "show" });
       }
       if (response.status === 429) {
         setTrouble("wait");
@@ -207,11 +222,15 @@ function Panel({
       // 409: what the visitor said cannot be true yet. The answer says where they are.
       if (!response.ok && response.status !== 409) throw new Error(String(response.status));
       const answer = (await response.json()) as CampaignAnswer;
-      setTrouble(null);
       if (answer.pass !== undefined) {
         onOpen(answer.pass, answer.state === "ACCESS_UNLOCKED");
         return null;
       }
+      // A look in between leaves the word about it standing, and so does one that
+      // began before whatever went wrong.
+      if (said) setTrouble(answer.early ? "quick" : null);
+      else if (turn === turns.current.asked) setTrouble((was) => (was === "quick" ? was : null));
+      if (said?.do !== "show") missed.current = false;
       if (turn < turns.current.shown) return answer;
       turns.current.shown = turn;
       answeredAt.current = Date.now();
@@ -223,18 +242,47 @@ function Panel({
     }
   }
 
-  const begin = () => (beginning.current ??= ask({ do: navigator.cookieEnabled ? "show" : "skip" }));
+  // One that did not work is forgotten, so the next tap begins again.
+  const begin = () =>
+    (beginning.current ??= ask({ do: "show" }).then((answer) => {
+      if (!answer) beginning.current = null;
+      return answer;
+    }));
   useEffect(() => {
     void begin();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the panel appears
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the page appears
   }, []);
 
+  /** Tells the server that the visitor takes the film from the page. A quick tap can be ahead of the visit's beginning. */
+  async function take() {
+    untold.current = true;
+    await begin();
+    if (untold.current && (await ask({ do: "direct" }))?.taken) untold.current = false;
+  }
+
+  /** And that they closed the share menu instead. */
+  async function giveBack() {
+    untold.current = false;
+    await begin();
+    await ask({ do: "back" });
+  }
+
   /** Something the visitor does with a button. */
-  async function press(what: "shared" | "skip" | "again") {
+  async function press(what: "shared" | "again") {
     setBusy(true);
+    if (untold.current) await take();
     await ask({ do: what });
     setBusy(false);
   }
+
+  const share = useShareFilm({
+    active: direct,
+    src: film.src,
+    caption,
+    onTake: () => void take(),
+    onBack: () => void giveBack(),
+    onShared: () => press("shared"),
+  });
 
   /** The tap that opens WhatsApp. Phones only do that for a real link, so the code is ready before it. */
   async function leave(event: MouseEvent) {
@@ -246,7 +294,6 @@ function Panel({
       // Not ready yet, or it ran out while the page was open.
       event.preventDefault();
       setBusy(true);
-      if (!now && !(await begin())) beginning.current = null;
       chat = now ? await ask({ do: "again" }) : await begin();
       setBusy(false);
       if (!chat?.ask) return;
@@ -261,7 +308,9 @@ function Panel({
   // they went on in the meantime.
   useEffect(() => {
     const back = () => {
-      if (!document.hidden && turns.current.shown > 0) void ask();
+      if (document.hidden) return;
+      if (untold.current) void take();
+      else if (turns.current.shown > 0) void ask();
     };
     document.addEventListener("visibilitychange", back);
     window.addEventListener("pageshow", back);
@@ -297,7 +346,7 @@ function Panel({
   }, [looking, soon]);
 
   // A code that ran out, or whose film never came: here is the next one.
-  const renew = now?.state === "RETRY_AVAILABLE" && !now.ask && !now.film && now.why !== "limit";
+  const renew = now?.state === "RETRY_AVAILABLE" && now.way === "chat" && !now.ask && !now.film;
   useEffect(() => {
     if (!renew) return;
     // Somebody who never tapped the button needs no word about its code.
@@ -306,25 +355,30 @@ function Panel({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once each time a code is used up
   }, [renew]);
 
-  // What comes next begins at the top of the card, which can be out of sight by now.
+  // What comes next begins at the top, which can be out of sight by now.
   const shown = useRef(view);
   useEffect(() => {
-    if (shown.current === view || !card.current) return;
+    if (shown.current === view || !page.current) return;
     shown.current = view;
-    showTop(card.current);
+    showTop(page.current);
     if (document.activeElement === document.body) title.current?.focus({ preventScroll: true });
   }, [view]);
 
-  const notice = again ?? (now?.state === "RETRY_AVAILABLE" && now.why === "failed" ? "failed" : null);
-  // Just above the buttons, where the visitor is looking.
-  const said = trouble ?? (view === "start" ? notice : null);
+  const failed = again ?? (now?.state === "RETRY_AVAILABLE" && now.why === "failed" ? "failed" : null);
+  // They went to our WhatsApp and nobody is there. Without that there is nothing to explain.
+  const instead = direct && now?.tapped && now.why !== "limit" ? "instead" : null;
+  // Just above the button, where the visitor is looking.
+  const said = trouble ?? (direct ? share.note : null) ?? (view !== "start" ? null : direct ? instead : failed);
   const alert = said && (
-    <p role="alert" className={`font-medium ${trouble ? "text-red-700 dark:text-red-300" : "text-neutral-900 dark:text-white"}`}>
+    <p
+      role="alert"
+      className={`max-w-xl font-medium text-balance ${trouble ? "text-red-700 dark:text-red-300" : "text-neutral-900 dark:text-white"}`}
+    >
       {words[said]}
     </p>
   );
-  const at = view === "start" || view === "offline" ? 0 : view === "sent" ? 2 : 1;
-  const link = (label: string, className: string, icon: boolean): ReactNode => {
+
+  const chatButton = (label: string, className: string, icon: boolean): ReactNode => {
     const inside = (
       <>
         {icon && <WhatsAppIcon />}
@@ -341,76 +395,87 @@ function Panel({
       </button>
     );
   };
-  const skip = (label: string, className = SECONDARY) =>
-    (now?.skip ?? offered) && (
-      <button type="button" className={className} disabled={busy} onClick={() => void press("skip")}>
-        {label}
+
+  /** The button that passes our film on straight from here, in the way this browser can. */
+  const shareButton = (className: string): ReactNode => {
+    const took = () => {
+      share.clearNote();
+      void take();
+    };
+    if (share.kind === "file") {
+      return (
+        <a className={className} href={film.src} download={FILM_NAME} onClick={took}>
+          <StickerIcon name="download" className="size-5 shrink-0" />
+          {words.download}
+        </a>
+      );
+    }
+    if (share.kind === "link") {
+      return (
+        <a className={className} href={whatsAppWith(caption)} target="_blank" rel="noopener noreferrer" onClick={took}>
+          <WhatsAppIcon />
+          {words.share}
+        </a>
+      );
+    }
+    return (
+      <button type="button" className={className} disabled={busy || share.percent !== null} onClick={() => void share.share()}>
+        <WhatsAppIcon />
+        {share.percent === null ? words.share : `${words.loading} ${share.percent}%`}
       </button>
     );
-  /** The same while a film is on its way. The button to go for when our WhatsApp is not there. */
-  const onward = (label: string) => skip(label, now?.online ? SECONDARY : PRIMARY);
+  };
+  const howDirect = { film: words.howFilm, "film only": words.howFilm, link: words.howLink, file: words.howFile }[share.kind];
+
+  const paragraphs = words.body.split("\n\n");
+  if (direct && words.directBody) paragraphs.splice(-1, 1, words.directBody);
+
+  const confirm = (
+    <button type="button" className={PRIMARY} disabled={busy} onClick={() => void press("shared")}>
+      {words.confirm}
+    </button>
+  );
+  const copyCaption = <Copy text={caption} label={words.copyCaption} done={words.copied} className={SECONDARY} />;
 
   return (
-    <div ref={card} className={CARD}>
-      <div role="group" aria-label="Language" className="-mt-4 -me-2 mb-1 flex justify-end gap-1">
-        {CAMPAIGN_LANGS.map((code) => (
-          <button
-            key={code}
-            type="button"
-            lang={code}
-            aria-pressed={code === lang}
-            onClick={() => onLang(code)}
-            className={`min-h-11 px-2 text-sm ${code === lang ? "font-semibold text-neutral-900 underline decoration-violet-600 decoration-2 underline-offset-4 dark:text-white" : "text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white"}`}
-          >
-            {CAMPAIGN_LANG_NAMES[code]}
-          </button>
-        ))}
-      </div>
+    <>
+      <div ref={page} className="relative isolate scroll-mt-24 overflow-x-clip px-5 pt-3 pb-14 text-center lg:pt-5">
+        <div aria-hidden="true" className="locked-tool" />
 
-      <ol className="grid grid-cols-4 gap-2 text-center text-xs leading-snug text-neutral-600 dark:text-neutral-400">
-        {words.steps.map((label, i) => (
-          <li key={label} aria-current={i === at ? "step" : undefined} className={i === at ? "text-neutral-900 dark:text-white" : undefined}>
-            <span
-              className={`mx-auto mb-1 grid size-6 place-items-center rounded-full ${i === at ? "bg-violet-600 text-white" : "border border-black/15 dark:border-white/20"}`}
+        <div role="group" aria-label="Language" className="flex justify-center gap-2">
+          {CAMPAIGN_LANGS.map((code) => (
+            <button
+              key={code}
+              type="button"
+              lang={code}
+              aria-pressed={code === lang}
+              onClick={() => onLang(code)}
+              className={`min-h-11 px-3 ${code === lang ? "font-semibold text-neutral-900 underline decoration-violet-600 decoration-2 underline-offset-4 dark:text-white" : "text-neutral-700 hover:text-neutral-900 dark:text-neutral-300 dark:hover:text-white"}`}
             >
-              {i < at ? <StickerIcon name="check" className="size-4" /> : i + 1}
-            </span>
-            {label}
-          </li>
-        ))}
-      </ol>
+              {CAMPAIGN_LANG_NAMES[code]}
+            </button>
+          ))}
+        </div>
 
-      <div
-        className={`mt-4 grid gap-4 sm:mt-5 ${view === "start" && !watching ? "grid-cols-[6rem_1fr] items-center sm:grid-cols-[11rem_1fr] sm:items-start sm:gap-x-6" : ""}`}
-      >
-        {view === "start" && <Film film={film} words={words} watching={watching} onWatch={() => setWatching(true)} />}
+        <div className="locked-strip">
+          <span className="relative grid size-16 place-items-center rounded-full bg-violet-600 text-white ring-6 ring-(--background)">
+            <Padlock />
+          </span>
+        </div>
+        <h1 lang="en" className="font-display mt-2 lg:mt-4 text-3xl font-bold tracking-tight text-balance text-neutral-900 sm:text-4xl dark:text-white">
+          {name}
+        </h1>
+        {view === "start" && <p className={`mt-2 font-medium ${TEXT}`}>{words.locked}</p>}
 
-        <div role="status">
-          <h2
-            ref={title}
-            tabIndex={-1}
-            className={`text-neutral-900 outline-none dark:text-white ${view === "limit" || view === "offline" ? "font-medium" : "text-lg font-bold text-balance sm:text-xl"}`}
-          >
-            {
-              {
-                start: words.headline,
-                waiting: words.sendTitle,
-                sending: words.sending,
-                sent: words.sent,
-                limit: words.tooMany,
-                offline: words.offline,
-              }[view]
-            }
-          </h2>
-          {view === "start" && (
-            <p className={`mt-2 ${SMALL}`}>
-              {words.filmLabel}
-              {film.about && ` (${film.about})`}
-            </p>
+        <div role="status" className="mt-5 grid gap-3 empty:hidden">
+          {view !== "start" && (
+            <h2 ref={title} tabIndex={-1} className={`outline-none! ${HEADING}`}>
+              {{ waiting: words.sendTitle, sending: words.sending, sent: words.sent, taken: words.taken }[view]}
+            </h2>
           )}
-          {view === "waiting" && <p className="mt-2 text-neutral-700 dark:text-neutral-300">{words.sendBody}</p>}
+          {view === "waiting" && <p className={TEXT}>{words.sendBody}</p>}
           {view === "sending" && (
-            <p className="mt-2 flex items-center gap-3 text-neutral-700 dark:text-neutral-300">
+            <p className={`${TEXT} flex items-center justify-center gap-3`}>
               <span
                 aria-hidden="true"
                 className="size-5 shrink-0 rounded-full border-2 border-violet-600 border-t-transparent motion-safe:animate-spin"
@@ -418,63 +483,51 @@ function Panel({
               {words.received}
             </p>
           )}
-          {view === "sent" && (
-            <>
-              {now?.film === "delivered" && <p className="mt-2 text-neutral-700 dark:text-neutral-300">{words.delivered}</p>}
-              <p className="mt-2 font-medium text-neutral-900 dark:text-white">{words.next}</p>
-            </>
-          )}
-          {(view === "waiting" || view === "sending") && !now?.online && (
-            <p className="mt-2 font-medium text-neutral-900 dark:text-white">{words.offline}</p>
-          )}
+          {view === "sent" && now?.film === "delivered" && <p className={TEXT}>{words.delivered}</p>}
+          {(view === "sent" || view === "taken") && <p className={TEXT}>{words.next}</p>}
         </div>
 
-        <div className={`grid gap-3 ${view === "start" && !watching ? "col-span-2 sm:col-span-1 sm:col-start-2" : ""}`}>
+        <div className="mx-auto mt-5 flex max-w-sm flex-col items-center gap-3">
+          {view !== "sent" && alert}
+
           {view === "start" && (
             <>
-              {words.body.split("\n\n").map((text) => (
-                <p key={text} className="text-neutral-700 dark:text-neutral-300">
-                  {text}
-                </p>
-              ))}
-              {alert}
-              {link(words.get, PRIMARY, true)}
-              <p className={SMALL}>{words.how}</p>
-              {skip(words.skip)}
-              <p className={SMALL}>
-                {words.number}{" "}
-                <a href="/privacy" target="_blank" className="underline underline-offset-2">
-                  {words.privacy}
-                </a>
-              </p>
+              {direct ? shareButton(PRIMARY) : chatButton(words.get, PRIMARY, true)}
+              <div className="w-screen max-w-full sm:w-xl sm:max-w-xl">
+                <p className={SMALL}>{direct ? howDirect : words.how}</p>
+                {!direct && (
+                  <p className={`mt-2 ${SMALL}`}>
+                    {words.number}{" "}
+                    <a href="/privacy" target="_blank" className="underline underline-offset-2">
+                      {words.privacy}
+                    </a>
+                  </p>
+                )}
+              </div>
             </>
           )}
-
-          {view !== "start" && view !== "sent" && alert}
 
           {view === "waiting" && (
             <>
-              {now?.online && link(words.openAgain, PRIMARY, true)}
+              {chatButton(words.openAgain, PRIMARY, true)}
               {now?.ask && (
-                <details className="group">
-                  <summary className="flex min-h-11 cursor-pointer list-none items-center justify-center gap-1 text-sm text-neutral-800 marker:content-none dark:text-neutral-200 [&::-webkit-details-marker]:hidden">
+                <details className="group w-full">
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center justify-center gap-1 text-neutral-800 marker:content-none dark:text-neutral-200 [&::-webkit-details-marker]:hidden">
                     {words.notOpen}
                     <StickerIcon name="more" className="size-5 shrink-0 group-open:rotate-180" />
                   </summary>
-                  <p className="text-sm text-neutral-700 dark:text-neutral-300">{words.notOpenBody}</p>
-                  <dl className="mt-1 pb-2">
+                  <p className={SMALL}>{words.notOpenBody}</p>
+                  <dl className="mt-2 grid gap-4">
                     {[
                       [words.message, now.ask.message],
                       [words.ourNumber, now.ask.number],
-                    ].map(([name, text]) => (
-                      <div key={name} className="flex items-center justify-between gap-3 py-1">
-                        <div className="min-w-0">
-                          <dt className={SMALL}>{name}</dt>
-                          <dd translate="no" className="font-medium break-all text-neutral-900 dark:text-white">
-                            {text}
-                          </dd>
-                        </div>
-                        <Copy text={text} label={words.copy} done={words.copied} className={`${SECONDARY} w-auto! shrink-0`} />
+                    ].map(([label, text]) => (
+                      <div key={label} className="grid gap-1">
+                        <dt className={SMALL}>{label}</dt>
+                        <dd translate="no" className="text-lg font-medium break-all text-neutral-900 dark:text-white">
+                          {text}
+                        </dd>
+                        <Copy text={text} label={words.copy} done={words.copied} className={QUIET} />
                       </div>
                     ))}
                   </dl>
@@ -485,55 +538,69 @@ function Panel({
                   {words.confirm}
                 </button>
               )}
-              {onward(now?.film ? words.skipAfter : words.skip)}
             </>
           )}
 
-          {view === "sending" && onward(words.skip)}
-
           {view === "sent" && (
             <>
-              <ol className="list-decimal space-y-1 ps-5 text-sm text-neutral-700 dark:text-neutral-300">
+              <ol className="grid list-inside list-decimal gap-2 pb-2 text-pretty text-neutral-700 dark:text-neutral-300">
                 {words.postSteps.map((text) => (
                   <li key={text}>{text}</li>
                 ))}
               </ol>
-              <Copy text={caption} label={words.copyCaption} done={words.copied} className={SECONDARY} />
+              {copyCaption}
               {alert}
-              <button type="button" className={PRIMARY} disabled={busy} onClick={() => void press("shared")}>
-                {words.confirm}
-              </button>
-              {skip(words.skipAfter)}
-              {now?.why && (
-                <p role="alert" className="text-sm text-neutral-800 dark:text-neutral-200">
-                  {now.why === "limit" ? words.tooMany : words.failed}
+              {confirm}
+              {now?.why === "failed" && (
+                <p role="alert" className="text-neutral-800 dark:text-neutral-200">
+                  {words.failed}
                 </p>
               )}
-              {now?.state === "CODE_ISSUED"
-                ? link(words.get, SECONDARY, false)
-                : now?.online &&
-                  now.why !== "limit" && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void press("again")}
-                      className="min-h-11 text-sm text-neutral-700 underline underline-offset-2 disabled:opacity-60 dark:text-neutral-300"
-                    >
+              {now?.state === "CODE_ISSUED" && !direct
+                ? chatButton(words.get, SECONDARY, false)
+                : !direct && (
+                    <button type="button" disabled={busy} onClick={() => void press("again")} className={QUIET}>
                       {words.resend}
                     </button>
                   )}
             </>
           )}
 
-          {(view === "limit" || view === "offline") && skip(view === "limit" ? words.skipAfter : words.skip, PRIMARY)}
+          {view === "taken" && (
+            <>
+              {confirm}
+              {shareButton(SECONDARY)}
+              {copyCaption}
+            </>
+          )}
         </div>
+
+        {view === "start" && (
+          <div className="mt-10 grid gap-3 lg:mt-8">
+            <h2 className={HEADING}>{words.headline}</h2>
+            {paragraphs.map((text) => (
+              <p key={text} className={TEXT}>
+                {text}
+              </p>
+            ))}
+          </div>
+        )}
       </div>
-    </div>
+
+      {view === "start" && (
+        <div className="px-5 pb-14 text-center">
+          <h2 className={HEADING}>{words.filmTitle}</h2>
+          {/* The one that our number sends is larger than the one here. */}
+          {film.about && <p className="mt-1 text-neutral-600 dark:text-neutral-400">{direct ? film.about.split(",")[0] : film.about}</p>}
+          <Film film={film} words={words} />
+        </div>
+      )}
+    </>
   );
 }
 
-/** The panel, and the compressor in its place once the visitor is through. */
-export default function StatusCampaign(props: StatusCampaignProps) {
+/** The lock, and the compressor in its place once the visitor is through. */
+export default function StatusCampaign({ hero, ...props }: StatusCampaignProps & { name: string; hero: ReactNode }) {
   const [lang, setLang] = useState(props.lang);
   const [opened, setOpened] = useState<{ pass: string; shared: boolean } | null>(null);
   const tool = useRef<HTMLDivElement>(null);
@@ -547,13 +614,13 @@ export default function StatusCampaign(props: StatusCampaignProps) {
 
   if (!opened) {
     return (
-      <div lang={lang} style={{ fontFamily: LETTERS }} className="mx-auto max-w-3xl px-4">
+      <section lang={lang} style={{ fontFamily: LETTERS }}>
         {props.preview && (
-          <p lang="en" className="mb-3 text-center text-sm font-medium text-neutral-800 dark:text-neutral-200">
+          <p lang="en" className="px-4 pt-4 text-center text-sm font-medium text-neutral-800 dark:text-neutral-200">
             {PREVIEW_NOTES[props.preview.kind]}
           </p>
         )}
-        <Panel
+        <Lock
           {...props}
           lang={lang}
           onLang={(next) => {
@@ -562,21 +629,26 @@ export default function StatusCampaign(props: StatusCampaignProps) {
           }}
           onOpen={(pass, shared) => setOpened({ pass, shared })}
         />
-      </div>
+      </section>
     );
   }
   return (
-    <div ref={tool} tabIndex={-1} className="scroll-mt-24 outline-none">
-      <p
-        role="status"
-        lang={lang}
-        style={{ fontFamily: LETTERS }}
-        className="mx-auto mb-4 max-w-xl px-4 text-center leading-relaxed font-medium text-balance text-neutral-900 dark:text-white"
-      >
-        {props.words[lang][opened.shared ? "done" : "open"]}
-      </p>
-      <StatusVideoMaker pass={opened.pass} count />
-    </div>
+    <section ref={tool} tabIndex={-1} className="scroll-mt-24 pt-8 pb-12 outline-none! sm:pt-12 sm:pb-16">
+      {hero}
+      {opened.shared && (
+        <p
+          role="status"
+          lang={lang}
+          style={{ fontFamily: LETTERS }}
+          className="mx-auto mt-6 max-w-xl px-4 text-center leading-relaxed font-medium text-balance text-neutral-900 dark:text-white"
+        >
+          {props.words[lang].done}
+        </p>
+      )}
+      <div className="mt-7">
+        <StatusVideoMaker pass={opened.pass} count />
+      </div>
+    </section>
   );
 }
 

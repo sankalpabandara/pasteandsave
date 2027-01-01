@@ -17,7 +17,6 @@ const WORD_LABELS: Record<EditableWord, string> = {
   headline: "Heading",
   body: "Text",
   get: "Main button",
-  skip: "Button for going on without sharing",
 };
 const NUMBER_LABELS: [Numbers, string][] = [
   ["accessDays", "Days somebody who is through is not asked again"],
@@ -131,7 +130,7 @@ export default function CampaignEditor({
       suppressHydrationWarning
     />
   );
-  const check = (name: "skip" | "referral", label: string, note: string) => (
+  const check = (name: "chat" | "referral", label: string, note: string) => (
     <label className="flex items-start gap-3">
       <input type="checkbox" className="mt-1" checked={form[name]} onChange={(e) => set({ [name]: e.target.checked })} />
       <span>
@@ -211,7 +210,7 @@ export default function CampaignEditor({
               {date("until")}
             </Field>
           </div>
-          {check("skip", "Offer going on without sharing", "The second button on every step. It also comes back by itself when our WhatsApp is not working.")}
+          {check("chat", "Send the film from our WhatsApp number", "Without this, or while our WhatsApp is not connected, people share the film straight from the page.")}
           {check(
             "referral",
             "Count visits from shared captions",

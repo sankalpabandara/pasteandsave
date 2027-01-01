@@ -1,14 +1,33 @@
 # The Sri Lanka campaign
 
-New visitors from Sri Lanka who open the WhatsApp Status compressor are first
-asked to share our film, "සිරිපාලගේ නොමිලේ ආප්ප කඩේ", on their Status. They get it
-from our own WhatsApp number, share it, come back, say so, and the compressor
-opens. Going on without sharing is there at every step. Everybody else gets the
-page as it always was.
+New visitors from Sri Lanka find the WhatsApp Status compressor locked. They put
+our film, "සිරිපාලගේ නොමිලේ ආප්ප කඩේ", on their Status once, come back, say so, and
+it opens, right there and for their next visits. There is no button around the
+lock. Everybody else gets the page as it always was.
 
-Nobody can see whether the film was really posted. WhatsApp tells us that it
-took the film from us, and mostly also that the phone has it. Sharing it is the
-visitor's own word, and the page, the admin panel and the privacy policy say so.
+Nobody can see whether the film was really posted. What the server checks before
+it opens the lock: our number sent them the film, or they took it from the page,
+and there was time to post it. That it is on their Status is the visitor's own
+word, and the page, the admin panel and the privacy policy say no more than that.
+
+The page begins in English, whatever language the phone is set to. Sinhala and
+Tamil are one tap away, and the choice stays for two days.
+
+## Two ways to the film
+
+There is always a way through the lock that works:
+
+1. **From our WhatsApp number.** The visitor sends us a message that is already
+   typed, and the film comes back in the chat, to forward to their Status. The
+   film is already in the form WhatsApp keeps, so it arrives sharp.
+2. **Straight from the page**, whenever our number does not send it: it is not
+   connected, the day's or the person's films are used up, the visit has no code
+   left, or the admin page says so. On a phone the button opens the share menu
+   with the film in it. Android takes the caption along, on an iPhone it is
+   copied. Inside Facebook, Instagram and the like, which cannot share a film,
+   it is our message with the link. A computer saves the film.
+
+The page changes from one to the other by itself, also in the middle of a visit.
 
 ## Switching it on and off
 
@@ -30,18 +49,16 @@ version changed.
 
 ## When the page is open to everybody
 
-The compressor never waits for the campaign. The page is the ordinary one when:
+The page is the ordinary one when:
 
 - the campaign is off, has not begun or is over
 - the server has no secret to sign cookies with
 - the film is missing, or is not one WhatsApp takes as it is
-- our WhatsApp is not connected, or its program does not know the campaign yet
-- the day's films are used up (300 in 24 hours)
 - the visitor's country is not on the list, or not known
 - the visitor was through before
 
-If our WhatsApp goes away in the middle of a visit, the page says so and makes
-going on without sharing its main button.
+Somebody whose browser keeps no cookies stays in front of the lock, and the page
+says what to change.
 
 ## How it works
 
@@ -62,19 +79,21 @@ What was there before, and is used again:
 
 | Step | Written down by | State |
 | --- | --- | --- |
-| A visitor the campaign is for sees the panel | site | `NEW_VISITOR`, `ELIGIBILITY_CHECKED`, `CAMPAIGN_LOCKED` |
+| A visitor the campaign is for sees the lock | site | `NEW_VISITOR`, `ELIGIBILITY_CHECKED`, `CAMPAIGN_LOCKED` |
 | The button gets a message: `UNLOCK` and 16 characters, good once and for 30 minutes | site | `CODE_ISSUED` |
 | The visitor presses Send, the message arrives | bot | `CODE_RECEIVED` |
 | The film is on its way | bot | `VIDEO_SEND_PENDING` |
 | WhatsApp's server took it. The visitor also gets the message on how to share it | bot | `VIDEO_SENT` |
 | The phone told WhatsApp that it has it | bot | `VIDEO_DELIVERED` |
-| "I've Shared the Video" | visitor | `USER_SHARE_CONFIRMED`, `ACCESS_UNLOCKED` |
-| "Continue Without Sharing", or the other way on before the film | visitor | `ACCESS_GRANTED_WITHOUT_SHARING` |
+| The visitor takes the film straight from the page, or closes the share menu without sharing it | visitor | no state, the notes `direct` and `back` |
+| "I've Shared the Video". After the share menu of a phone the page says it for them | visitor | `USER_SHARE_CONFIRMED`, `ACCESS_UNLOCKED` |
 | The time of a code is over, or the switch took it back | site | `CODE_EXPIRED`, `RETRY_AVAILABLE` |
 | WhatsApp refused the film, or said nothing for a minute | bot | `VIDEO_DELIVERY_FAILED`, `RETRY_AVAILABLE` |
 
 Which state can follow which is one table in `src/lib/campaign-store.ts`.
-"I've Shared" works only after `VIDEO_SENT`.
+"I've Shared" works from 10 seconds after `VIDEO_SENT`, or 8 seconds after the
+film was taken from the page (`canHavePosted` in the same file). Before that the
+page says that it was too quick, and the button works a moment later.
 
 ### What is kept
 
@@ -102,7 +121,7 @@ puts "someone" in the place of every number.
 | Codes for one visit | 5 | admin |
 | Films for one person in a day | 3 | admin |
 | Films for everybody in 24 hours | 300 | admin |
-| New visits from one address in an hour | 500, then the page simply opens | `src/app/api/campaign/route.ts` |
+| New visits from one address in an hour | 5000, then the page asks to wait | `src/app/api/campaign/route.ts` |
 | Requests of one visit in 10 minutes | 400 | the same file |
 
 ## Setting it up
@@ -121,7 +140,7 @@ Putting it live:
 1. Push to `main`. The site builds and restarts by itself within a few minutes.
    The campaign is off, so nothing changes for visitors.
 2. Update the bot, see "Install or update" in `ops/wabot/README.md`. Until then
-   the site sees an older bot and keeps the page open.
+   the site sees an older bot, and people share the film straight from the page.
 3. Open `https://pasteandsave.com/hd`. It has to lead to the compressor. The film
    shows this address, so post the film nowhere before it works.
 4. On `/admin/campaign`, use "Try it with your own WhatsApp" on a real phone, and
@@ -148,18 +167,16 @@ browsers keep the two files in `public/film` for a year.
 ## What it cannot do
 
 - See a Status, or know whether somebody posted the film.
+- Make a film that is shared straight from the page look the same as the one from
+  our number. WhatsApp makes that one smaller on the phone, like any other video.
 - Always know that the film arrived. A phone that is off says so later, and when
   the bot restarts in between, that answer is lost. "Sent" is enough to go on.
 - Promise that the caption comes along when the film is forwarded. It can be
   copied on the page, and our address is in the film's last picture.
 - Know the country for certain. A VPN or a new address can be placed wrongly.
 - Recognise somebody in another browser, or after they deleted their cookies.
-  They see the campaign once more and can go on without sharing. The same goes
-  for people who used the compressor before the campaign began: nothing was
-  remembered about them.
-- Protect our number for certain. A number that sends too much can be blocked.
-  The limits above keep the sending low, and only people who write first get an
-  answer.
+  They find the lock once more. The same goes for people who used the compressor
+  before the campaign began: nothing was remembered about them.
 
 ## Decided here, please check
 
@@ -169,6 +186,11 @@ browsers keep the two files in `public/film` for a year.
   the same as the original (VMAF, phone model), at half the weight of 1080p.
 - The caption has the long address. Change it to `https://pasteandsave.com/hd` on
   the admin page once that works.
+- The lock has no way around it. Somebody who does not want to share the film
+  cannot use the compressor while the campaign runs in their country.
+- The pictures of the locked compressor, `public/film/locked-*.webp`, are
+  screenshots of the real one, made soft. Take new ones, with a new name, when it
+  looks different.
 - The Tamil texts, and the small Sinhala lines that were not in the approved
   copy, were written for this page. Somebody who speaks the language should read
   them. `src/content/campaign.ts` says which ones are approved.
@@ -193,6 +215,7 @@ These need people with phones, and are open until somebody has done them:
 - [ ] iPhone with WhatsApp and Safari, the same
 - [ ] The caption comes along with the film, on both
 - [ ] The film on the Status looks as sharp as in the chat
+- [ ] While our number is switched off on the admin page: share the film straight from the page, on both
 - [ ] From inside Facebook, Instagram and TikTok
 - [ ] A computer without WhatsApp: send the message from the phone by hand
 - [ ] Slow mobile internet, and closing the browser while the film is on its way
@@ -205,14 +228,14 @@ New:
 - `src/content/campaign.ts`: the texts
 - `src/lib/campaign-rules.ts`, `campaign-store.ts`, `campaign.ts`: settings and who is asked, visits and codes, and what connects them with the site
 - `src/app/api/campaign`, `src/app/api/admin/campaign`, `src/app/admin/campaign`
-- `src/components/StatusCampaign.tsx`, `ask-campaign.ts`, `admin/CampaignButtons.tsx`, `admin/CampaignEditor.tsx`
+- `src/components/StatusCampaign.tsx`, `ask-campaign.ts`, `use-share-film.ts`, `admin/CampaignButtons.tsx`, `admin/CampaignEditor.tsx`, and `src/lib/share-kind.ts`
 - `ops/wabot/campaign.mjs`
-- `media/siripala.mp4`, `public/film/siripala.mp4`, `public/film/siripala.jpg`
+- `media/siripala.mp4`, `public/film/siripala.mp4`, `public/film/siripala.jpg`, `public/film/locked-*.webp`
 - `test/campaign.test.mjs`, `test/campaign-bot.test.mjs`, `test/fake-whatsapp.mjs`
 
 Changed:
 
-- `src/app/whatsapp-status-video-compressor/page.tsx`: shows the panel or the compressor
+- `src/app/whatsapp-status-video-compressor/page.tsx`: shows the lock or the compressor
 - `src/app/api/sticker/clip/route.ts`: refuses a video from somebody who is not through
 - `src/components/StatusVideoMaker.tsx`: carries the page's pass. Compressing is untouched
 - `src/app/privacy/page.tsx`: the campaign, its cookies, and WhatsApp's keys

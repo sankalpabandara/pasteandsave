@@ -37,10 +37,10 @@ export type CampaignSettings = {
   /** Codes one visit can ask for, and films one person can get in a day. */
   codesPerVisit: number;
   filmsPerPerson: number;
-  /** Films to everybody together in 24 hours. Past it nobody is asked. */
+  /** Films to everybody together in 24 hours. Past it people share the film straight from the page. */
   filmsPerDay: number;
-  /** Whether people can go on without sharing. */
-  skip: boolean;
+  /** Whether our WhatsApp number sends the film. If not, people share it straight from the page. */
+  chat: boolean;
   /** Puts a random word behind the link in the caption, to count visits from it. */
   referral: boolean;
 };
@@ -62,7 +62,7 @@ export const CAMPAIGN_DEFAULTS: CampaignSettings = {
   codesPerVisit: 5,
   filmsPerPerson: 3,
   filmsPerDay: 300,
-  skip: true,
+  chat: true,
   referral: false,
 };
 
@@ -83,7 +83,7 @@ const OWN_LINK = /^https:\/\/pasteandsave\.com\/[A-Za-z0-9/_-]*$/;
 export function cleanCampaign(raw: unknown): CampaignSettings {
   const from = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const out = { ...CAMPAIGN_DEFAULTS };
-  for (const name of ["on", "skip", "referral"] as const) if (typeof from[name] === "boolean") out[name] = from[name];
+  for (const name of ["on", "chat", "referral"] as const) if (typeof from[name] === "boolean") out[name] = from[name];
   for (const name of Object.keys(CAMPAIGN_LIMITS) as (keyof typeof CAMPAIGN_LIMITS)[]) {
     const [least, most] = CAMPAIGN_LIMITS[name];
     const value = Number(from[name]);
@@ -165,21 +165,17 @@ export type GateFacts = {
   secret: boolean;
   /** Whether the film is there and is one WhatsApp takes as it is. */
   film: boolean;
-  /** Whether our WhatsApp is online and knows the campaign. */
-  bot: boolean;
-  /** Films sent in the last 24 hours. */
-  films: number;
   country: string | null;
   /** Whether this visitor is through already. */
   access: boolean;
 };
 
-export type OpenBecause = "off" | "early" | "over" | "secret" | "film" | "bot" | "full" | "country" | "access";
+export type OpenBecause = "off" | "early" | "over" | "secret" | "film" | "country" | "access";
 
 /**
  * Why a visitor gets the compressor straight away, or null when they are asked
- * to take part first. Whenever something is missing or broken on our side the
- * page is open: nobody has to wait for us.
+ * to take part first. Our WhatsApp is not asked about here: while it is away
+ * people share the film straight from the page, so that opens nothing.
  */
 export function openBecause(settings: CampaignSettings, facts: GateFacts, now = Date.now()): OpenBecause | null {
   if (!settings.on) return "off";
@@ -187,8 +183,6 @@ export function openBecause(settings: CampaignSettings, facts: GateFacts, now = 
   if (settings.until !== null && now >= settings.until) return "over";
   if (!facts.secret) return "secret";
   if (!facts.film) return "film";
-  if (!facts.bot) return "bot";
-  if (facts.films >= settings.filmsPerDay) return "full";
   // An address we cannot place is not asked either.
   if (!facts.country || !settings.countries.includes(facts.country)) return "country";
   return facts.access ? "access" : null;

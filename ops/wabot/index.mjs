@@ -131,10 +131,13 @@ const campaign = campaignBot({
   log,
 });
 
+// Until when WhatsApp keeps this number from sending.
+let quietUntil = 0;
+
 async function publishStatus() {
   try {
-    // campaign says that this bot knows the campaign's codes.
-    const now = { ...status, campaign: true, films: campaign.films(), updatedAt: Date.now() };
+    // campaign says that this bot knows the campaign's codes, and that WhatsApp lets it answer them.
+    const now = { ...status, campaign: Date.now() >= quietUntil, films: campaign.films(), updatedAt: Date.now() };
     await writeJsonAtomic(path.join(STORE, "bot-status.json"), now);
   } catch (err) {
     log("could not write the status file:", err?.message || err);
@@ -210,7 +213,14 @@ async function connect() {
 
   socket.ev.on("connection.update", async (update) => {
     if (socket !== sock) return;
-    const { connection, lastDisconnect, qr } = update;
+    const { connection, lastDisconnect, qr, reachoutTimeLock: pause } = update;
+
+    if (pause) {
+      // The website does not send anybody here for the campaign's film until this is over.
+      quietUntil = pause.isActive ? (pause.timeEnforcementEnds?.getTime() || Date.now() + 24 * 60 * 60 * 1000) : 0;
+      log(pause.isActive ? `WhatsApp pauses sending until ${new Date(quietUntil).toISOString()} (${pause.enforcementType})` : "WhatsApp lets this number send");
+      void publishStatus();
+    }
 
     if (qr && !socket.authState.creds.registered) {
       setStatus({ ready: false, reason: "not linked" });

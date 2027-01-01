@@ -112,10 +112,11 @@ export default function PrivacyPage() {
             connection.
           </p>
           <p>
-            In some countries, the Status compressor page first asks you to share a video of ours, or to go on without
-            sharing. If you ask for that video on WhatsApp, we see your number and your message in the same way, and use
-            them only to send it to you. Each person can get it a few times a day, so our server counts that by number
-            and forgets the count after a day. We cannot see your Status. The page takes your word for it.
+            In some countries, the Status compressor page first asks you to share a video of ours. If you ask for that
+            video on WhatsApp, we see your number and your message in the same way, and use them only to send it to you.
+            Each person can get it a few times a day, so our server counts that by number and forgets the count after a
+            day. If you share it straight from the page, we do not see your number. We cannot see your Status either way.
+            The page only checks that you got the video and that there was time to post it.
           </p>
         </Section>
 

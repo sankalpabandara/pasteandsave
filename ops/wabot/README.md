@@ -42,7 +42,8 @@ WhatsApp took the film, with a message on how to share it.
 - A person gets a few films a day, counted in memory. `campaign/films.json` has
   the times of all films of the last 24 hours.
 - `bot-status.json` says `campaign: true` and how many `films` went out. Without
-  that the site asks nobody, so it can be updated before the bot.
+  that, and while WhatsApp pauses the number's sending, people share the film
+  straight from the page. So the site can be updated before the bot.
 - After a restart the bot no longer knows which message belongs to which visit,
   and receipts that come late are lost. Visitors can go on all the same.
 

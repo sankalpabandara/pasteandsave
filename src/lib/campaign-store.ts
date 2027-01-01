@@ -25,16 +25,16 @@ import path from "node:path";
 
 // ---- the states ------------------------------------------------------------
 
-const AGAIN = ["CODE_ISSUED", "USER_SHARE_CONFIRMED", "ACCESS_GRANTED_WITHOUT_SHARING"];
+const AGAIN = ["CODE_ISSUED", "USER_SHARE_CONFIRMED"];
 
 /** Which state can follow which. Anything else in a visit's lines is passed over. */
 const NEXT: Record<string, string[]> = {
   NEW_VISITOR: ["ELIGIBILITY_CHECKED"],
   ELIGIBILITY_CHECKED: ["CAMPAIGN_LOCKED"],
-  CAMPAIGN_LOCKED: ["CODE_ISSUED", "ACCESS_GRANTED_WITHOUT_SHARING"],
+  CAMPAIGN_LOCKED: AGAIN,
   CODE_ISSUED: [...AGAIN, "CODE_RECEIVED", "CODE_EXPIRED", "VIDEO_DELIVERED"],
-  CODE_RECEIVED: ["VIDEO_SEND_PENDING", "VIDEO_DELIVERY_FAILED", "ACCESS_GRANTED_WITHOUT_SHARING"],
-  VIDEO_SEND_PENDING: ["VIDEO_SENT", "VIDEO_DELIVERY_FAILED", "ACCESS_GRANTED_WITHOUT_SHARING"],
+  CODE_RECEIVED: ["VIDEO_SEND_PENDING", "VIDEO_DELIVERY_FAILED", "USER_SHARE_CONFIRMED"],
+  VIDEO_SEND_PENDING: ["VIDEO_SENT", "VIDEO_DELIVERY_FAILED", "USER_SHARE_CONFIRMED"],
   VIDEO_SENT: [...AGAIN, "VIDEO_DELIVERED", "VIDEO_DELIVERY_FAILED"],
   VIDEO_DELIVERED: AGAIN,
   CODE_EXPIRED: ["RETRY_AVAILABLE"],
@@ -43,7 +43,6 @@ const NEXT: Record<string, string[]> = {
   RETRY_AVAILABLE: [...AGAIN, "CODE_RECEIVED", "VIDEO_SENT", "VIDEO_DELIVERED"],
   USER_SHARE_CONFIRMED: ["ACCESS_UNLOCKED"],
   ACCESS_UNLOCKED: [],
-  ACCESS_GRANTED_WITHOUT_SHARING: [],
 };
 
 export type CampaignState =
@@ -62,19 +61,23 @@ export type CampaignState =
   | "RETRY_AVAILABLE"
   /** The visitor says they shared it. Nobody can check that. */
   | "USER_SHARE_CONFIRMED"
-  | "ACCESS_UNLOCKED"
-  | "ACCESS_GRANTED_WITHOUT_SHARING";
+  | "ACCESS_UNLOCKED";
 
 /** sent: WhatsApp took it. delivered: the phone has it. */
 export type FilmProof = "sent" | "delivered" | null;
 
-export function canMove(from: CampaignState, to: CampaignState, film: FilmProof): boolean {
-  // Nobody can have shared a film we never sent them.
-  return NEXT[from].includes(to) && (to !== "USER_SHARE_CONFIRMED" || film !== null);
+export function canMove(from: CampaignState, to: CampaignState, hasFilm: boolean): boolean {
+  // Nobody can have shared a film they never got.
+  return NEXT[from].includes(to) && (to !== "USER_SHARE_CONFIRMED" || hasFilm);
 }
 
-/** Things that are only counted: the button was tapped, a video of their own was opened, its clip is finished. */
-export type VisitNote = "tapped" | "opened" | "made";
+/**
+ * Things that change no state. direct: the visitor takes the film straight from
+ * the page to share it, back: they closed that without sharing. The others are
+ * only counted: the button was tapped, a video of their own was opened, its clip
+ * is finished.
+ */
+export type VisitNote = "tapped" | "direct" | "back" | "opened" | "made";
 /** act: plays itself without WhatsApp. live: the real thing, for the admin to try. */
 export type PreviewKind = "act" | "live";
 
@@ -100,6 +103,10 @@ export type Visit = {
   /** When it got there. */
   since: number;
   film: FilmProof;
+  /** When the film was sent. */
+  filmAt: number | null;
+  /** When the visitor last took the film straight from the page. */
+  direct: number | null;
   /** Why the last film could not be sent: "limit" when the person had enough of them today. */
   why: string | null;
   code: string | null;
@@ -108,6 +115,18 @@ export type Visit = {
   /** When the button for the present code was tapped. */
   tapped: number | null;
 };
+
+const hasFilm = (visit: Visit) => visit.film !== null || visit.direct !== null;
+
+/** Putting a film on a Status takes longer than this: from the chat we sent it to, and straight from the page. */
+const FORWARD_MS = 10_000;
+const DIRECT_MS = 8_000;
+
+/** Whether the visitor can have posted the film by now. This is as much as anybody can check. */
+export const canHavePosted = (visit: Visit, now = Date.now()) =>
+  visit.preview === "act" ||
+  (visit.filmAt !== null && now - visit.filmAt >= FORWARD_MS) ||
+  (visit.direct !== null && now - visit.direct >= DIRECT_MS);
 
 /** Reads a visit from its lines. null when they do not begin like one. */
 export function foldVisit(key: string, lines: VisitLine[]): Visit | null {
@@ -121,6 +140,8 @@ export function foldVisit(key: string, lines: VisitLine[]): Visit | null {
     state: "NEW_VISITOR",
     since: first.t,
     film: null,
+    filmAt: null,
+    direct: null,
     why: null,
     code: null,
     codeUntil: 0,
@@ -129,11 +150,14 @@ export function foldVisit(key: string, lines: VisitLine[]): Visit | null {
   };
   for (const line of lines.slice(1)) {
     if (line.n === "tapped") visit.tapped ??= line.t;
+    else if (line.n === "direct") visit.direct = line.t;
+    else if (line.n === "back") visit.direct = null;
     if (!line.s) continue;
     // True whatever state the visit is in.
     if (line.s === "VIDEO_DELIVERED") visit.film = "delivered";
     else if (line.s === "VIDEO_SENT") visit.film ??= "sent";
-    if (!canMove(visit.state, line.s, visit.film)) continue;
+    if (visit.film) visit.filmAt ??= line.t;
+    if (!canMove(visit.state, line.s, hasFilm(visit))) continue;
     visit.state = line.s;
     visit.since = line.t;
     if (line.s === "CODE_ISSUED") {
@@ -234,7 +258,7 @@ export function moveVisit(dir: string, visit: Visit, steps: CampaignState[], now
   return inTurn(visit.key, async () => {
     let latest = await reread(dir, visit);
     for (const step of steps) {
-      if (!canMove(latest.state, step, latest.film)) break;
+      if (!canMove(latest.state, step, hasFilm(latest))) break;
       await addLines(dir, visit.key, { t: now, s: step });
       latest = await reread(dir, visit);
     }
@@ -242,12 +266,13 @@ export function moveVisit(dir: string, visit: Visit, steps: CampaignState[], now
   });
 }
 
-/** Writes a note down once: "tapped" for each code, the others for the whole visit. */
+/** Writes a note down once: "tapped" for each code, the counted ones for the whole visit. Taking the film, and not, each time. */
 export function noteVisit(dir: string, visit: Visit, note: VisitNote, now = Date.now()): Promise<Visit> {
   return inTurn(visit.key, async () => {
     const lines = await readLines(visitFile(dir, visit.key));
     const latest = foldVisit(visit.key, lines) ?? visit;
-    if (note === "tapped" ? latest.tapped !== null : lines.some((line) => line.n === note)) return latest;
+    const often = note === "direct" || note === "back";
+    if (!often && (note === "tapped" ? latest.tapped !== null : lines.some((line) => line.n === note))) return latest;
     await addLines(dir, visit.key, { t: now, n: note });
     return reread(dir, visit);
   });
@@ -275,7 +300,7 @@ export function issueCode(
 ): Promise<Visit> {
   return inTurn(visit.key, async () => {
     const latest = await reread(dir, visit);
-    if (!canMove(latest.state, "CODE_ISSUED", latest.film) || latest.codes >= limits.codes) return latest;
+    if (!canMove(latest.state, "CODE_ISSUED", hasFilm(latest)) || latest.codes >= limits.codes) return latest;
     await fsp.mkdir(folder(dir, "codes"), { recursive: true });
     if ((await fsp.readdir(folder(dir, "codes"))).length >= MAX_WAITING) return latest;
     if (latest.code) await fsp.rm(codeFile(dir, latest.code), { force: true });
@@ -371,8 +396,9 @@ export type CampaignStep =
   | "received"
   | "sent"
   | "delivered"
+  /** The film was taken straight from the page. */
+  | "direct"
   | "shared"
-  | "skipped"
   | "opened"
   | "made";
 
@@ -383,7 +409,6 @@ const STEP_OF: Partial<Record<CampaignState, CampaignStep>> = {
   VIDEO_SENT: "sent",
   VIDEO_DELIVERED: "delivered",
   USER_SHARE_CONFIRMED: "shared",
-  ACCESS_GRANTED_WITHOUT_SHARING: "skipped",
 };
 
 type PastVisit = { t: number; c: string; k: CampaignStep[] };
@@ -392,7 +417,7 @@ type PastVisit = { t: number; c: string; k: CampaignStep[] };
 function pastVisit(lines: VisitLine[]): PastVisit | null {
   const visit = foldVisit("", lines);
   if (!visit || visit.preview) return null;
-  const steps = lines.map((line) => (line.s ? STEP_OF[line.s] : line.n));
+  const steps = lines.map((line) => (line.s ? STEP_OF[line.s] : line.n === "back" ? undefined : line.n));
   const tap = lines.findIndex((line) => line.n === "tapped");
   if (tap >= 0 && lines.slice(tap).some((line) => line.s === "CODE_ISSUED")) steps.push("again");
   return { t: visit.began, c: visit.campaign, k: [...new Set(steps.filter((step) => step !== undefined))] };
@@ -438,11 +463,11 @@ export type CampaignCounts = Record<CampaignStep, number>;
 export async function countVisits(dir: string, campaign: string, since: number, until = Date.now()): Promise<CampaignCounts> {
   const counts: CampaignCounts = {
     eligible: 0, referral: 0,
-    shown: 0, tapped: 0, issued: 0, again: 0, received: 0, sent: 0, delivered: 0, shared: 0, skipped: 0, opened: 0, made: 0,
+    shown: 0, tapped: 0, issued: 0, again: 0, received: 0, sent: 0, delivered: 0, direct: 0, shared: 0, opened: 0, made: 0,
   };
   const add = (visit: PastVisit | null) => {
     if (!visit || visit.c !== campaign || visit.t < since || visit.t > until) return;
-    for (const step of visit.k) counts[step]++;
+    for (const step of visit.k) if (step in counts) counts[step]++;
   };
   ((await readLines(pastFile(dir))) as unknown as PastVisit[]).forEach(add);
   for (const name of await fsp.readdir(folder(dir, "visits")).catch(() => [] as string[])) {

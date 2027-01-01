@@ -489,3 +489,55 @@ body:has(.wa)::before {
     transition: none;
   }
 }
+
+/* ---- the locked Status compressor ---- */
+
+/* Pictures of the real compressor, out of focus already. On a phone its buttons
+   are behind the padlock. On a wide screen there is one of it on each side of
+   the words, across the whole page. */
+.locked-strip {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 600 / 256;
+  width: min(100%, 31rem);
+  margin-inline: auto;
+}
+.locked-strip::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url("/film/locked-options-1.webp") center / 100% auto no-repeat;
+  mask-image: linear-gradient(transparent, #000 12%, #000 78%, transparent);
+}
+.dark .locked-strip::before {
+  background-image: url("/film/locked-options-dark-1.webp");
+}
+.locked-tool {
+  display: none;
+}
+@media (min-width: 64rem) {
+  .locked-strip {
+    aspect-ratio: auto;
+    padding-top: 1.5rem;
+  }
+  .locked-strip::before {
+    display: none;
+  }
+  .locked-tool {
+    --choose: url("/film/locked-choose-1.webp");
+    --ready: url("/film/locked-ready-1.webp");
+    display: block;
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background:
+      var(--choose) calc(50% - 39rem) 1.5rem / 31rem auto no-repeat,
+      var(--ready) calc(50% + 39rem) 1.5rem / 31rem auto no-repeat;
+    mask-image: linear-gradient(#000 75%, transparent);
+  }
+  .dark .locked-tool {
+    --choose: url("/film/locked-choose-dark-1.webp");
+    --ready: url("/film/locked-ready-dark-1.webp");
+  }
+}

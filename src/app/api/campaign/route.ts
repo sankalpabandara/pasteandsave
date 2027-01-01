@@ -15,6 +15,7 @@ import {
 import { campaignSecret } from "@/lib/campaign-rules";
 import {
   VISIT_TTL_MS,
+  canHavePosted,
   catchUp,
   countOne,
   isRef,
@@ -37,8 +38,11 @@ export const runtime = "nodejs";
 //   POST {"do": "show"}     the panel is on the screen: begins a visit, or goes on with it
 //   POST {"do": "tapped"}   the WhatsApp button was tapped
 //   POST {"do": "again"}    a new code
-//   POST {"do": "shared"}   the visitor says they shared the film. Nobody can check that.
-//   POST {"do": "skip"}     on without sharing
+//   POST {"do": "direct"}   they take the film straight from the page
+//   POST {"do": "back"}     and closed the share menu without sharing it
+//   POST {"do": "shared"}   the visitor says the film is on their Status. That opens the
+//                           compressor, once the film has reached them and there was time
+//                           to post it. Nobody can look at a Status to see it there.
 //   POST {"do": "opened"}   after that: a video of their own was opened, or its clip
 //        {"do": "made"}     is finished. Only counted.
 //   POST {"do": "ref"}      the visit came from the link in a shared caption
@@ -75,9 +79,9 @@ const tooMany = (request: NextRequest, visit: Visit | null) =>
 
 /** Switched off, over or broken in the middle of a visit. Nobody waits for it then, except with the film in hand. */
 const endedFor = (visit: Visit, because: Gate["because"]) =>
-  !visit.preview && !visit.film && because !== null && !["bot", "full", "country", "access"].includes(because);
+  !visit.preview && !visit.film && because !== null && !["country", "access"].includes(because);
 
-const done = (visit: Visit) => visit.state === "ACCESS_UNLOCKED" || visit.state === "ACCESS_GRANTED_WITHOUT_SHARING";
+const done = (visit: Visit) => visit.state === "ACCESS_UNLOCKED";
 
 export async function GET(request: NextRequest) {
   const dir = stickerStoreDir();
@@ -100,13 +104,14 @@ export async function POST(request: NextRequest) {
   if (tooMany(request, found)) return fail(429);
   const { settings, because } = await campaignGate(request);
 
-  /**
-   * Where the visit is, with a new code. When there is none to give, the page
-   * opens: nobody has to wait for us.
-   */
+  /** Where the visit is, with a new code while our number can send the film. */
   const withCode = async (visit: Visit) => {
+    const before = answerFor(visit, settings);
+    if (before.way !== "chat") return answer(before);
     const next = await giveCode(visit, settings);
-    return answer(next.codes > visit.codes ? answerFor(next, settings) : { pass: newPass() });
+    const now = answerFor(next, settings);
+    // No code to be had, for whatever reason: then the film comes straight from the page.
+    return answer(next.codes > visit.codes ? now : { ...now, way: "direct" });
   };
 
   /** Opens the compressor, and remembers it for the next visit. */
@@ -124,14 +129,15 @@ export async function POST(request: NextRequest) {
     if (visit && done(visit)) return through(visit);
     if (!visit) {
       // More new visits than this from one address are not people.
-      if (!preview && !rateLimit(`campaign-new:${clientIp(request)}`, 500, 60 * 60_000)) return answer({ pass: newPass() });
+      // Whole phone networks can share one address.
+      if (!preview && !rateLimit(`campaign-new:${clientIp(request)}`, 5000, 60 * 60_000)) return fail(429);
       const begun = await startVisit(dir, { campaign: campaignName(settings), preview });
       store.set(VISIT_COOKIE, begun.cookie, keep(VISIT_TTL_MS / 1000));
       visit = begun.visit;
     }
     // The button needs a code that works the moment it is tapped.
     const now = answerFor(visit, settings);
-    const stale = visit.state === "RETRY_AVAILABLE" && !visit.film && visit.why !== "limit" && !now.ask;
+    const stale = visit.state === "RETRY_AVAILABLE" && !visit.film && !now.ask;
     return visit.state === "CAMPAIGN_LOCKED" || stale ? withCode(visit) : answer(now);
   }
 
@@ -143,26 +149,19 @@ export async function POST(request: NextRequest) {
     return answer({});
   }
 
-  if (!found) {
-    // A browser that keeps no cookies cannot take part, and a page can be older
-    // than its visit. Both still get on without sharing.
-    if (body?.do !== "skip") return fail(404);
-    store.set(ACCESS_COOKIE, newAccess(settings), keep(settings.accessDays * 86_400));
-    return answer({ pass: newPass() });
-  }
+  if (!found) return fail(404);
   const visit = await catchUp(dir, found);
   switch (body?.do) {
     case "tapped":
       return answer(answerFor(await catchUp(dir, await noteVisit(dir, visit, "tapped")), settings));
     case "again":
       return withCode(visit);
+    case "direct":
+    case "back":
+      return answer(answerFor(await noteVisit(dir, visit, body.do), settings));
     case "shared": {
+      if ((visit.film || visit.direct) && !canHavePosted(visit)) return answer({ ...answerFor(visit, settings), early: true }, 409);
       const moved = await moveVisit(dir, visit, ["USER_SHARE_CONFIRMED", "ACCESS_UNLOCKED"]);
-      return done(moved) ? through(moved) : answer(answerFor(moved, settings), 409);
-    }
-    case "skip": {
-      if (!answerFor(visit, settings).skip) return fail(403);
-      const moved = await moveVisit(dir, visit, ["ACCESS_GRANTED_WITHOUT_SHARING"]);
       return done(moved) ? through(moved) : answer(answerFor(moved, settings), 409);
     }
     case "opened":

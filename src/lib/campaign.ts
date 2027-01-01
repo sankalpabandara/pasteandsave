@@ -126,7 +126,9 @@ async function ourSide(settings: CampaignSettings) {
   return {
     secret: campaignSecret() !== "",
     film: (await campaignFilm(settings.film)) !== null,
+    /** Whether our WhatsApp is there and knows the campaign. */
     bot: bot?.campaign === true,
+    /** Films sent in the last 24 hours. */
     films: bot?.films ?? 0,
   };
 }
@@ -182,8 +184,13 @@ export const campaignName = (settings: CampaignSettings) => `${settings.id} ${se
 
 /** The words on the page, with the admin's changes. */
 export function campaignWords(settings: CampaignSettings): Record<CampaignLang, CampaignWords> {
-  const words = (lang: CampaignLang) => ({ ...CAMPAIGN_WORDS[lang], ...settings.words[lang] });
-  return { si: words("si"), ta: words("ta"), en: words("en") };
+  // A changed text is used as it is, whichever way the film is shared.
+  const words = (lang: CampaignLang) => ({
+    ...CAMPAIGN_WORDS[lang],
+    ...settings.words[lang],
+    ...(settings.words[lang]?.body && { directBody: "" }),
+  });
+  return { en: words("en"), si: words("si"), ta: words("ta") };
 }
 
 /** The caption as people get it. ref is the word behind the link, when visits from it are counted. */
@@ -191,11 +198,16 @@ export function filmCaption(settings: CampaignSettings, ref = ""): string {
   return (settings.caption || FILM_CAPTION).replaceAll("{link}", ref ? `${settings.link}?r=${ref}` : settings.link);
 }
 
-/** The language the panel begins in: the one chosen before, Tamil for a browser that asks for it first, or Sinhala. */
+/** The language the page begins in: the one chosen before, or English. */
 function panelLang(asker: Asker): CampaignLang {
   const chosen = asker.cookies.get(LANG_COOKIE)?.value;
-  if (CAMPAIGN_LANGS.includes(chosen as CampaignLang)) return chosen as CampaignLang;
-  return /^ta\b/i.test(asker.headers.get("accept-language") ?? "") ? "ta" : "si";
+  return CAMPAIGN_LANGS.includes(chosen as CampaignLang) ? (chosen as CampaignLang) : "en";
+}
+
+/** Whether our number can send the film to somebody new right now. Nobody has to be there for an acted preview. */
+function numberSends(settings: CampaignSettings, acted: boolean): boolean {
+  const bot = readBotStatus();
+  return settings.chat && (acted || (bot?.campaign === true && (bot.films ?? 0) < settings.filmsPerDay));
 }
 
 /** Everything the panel shows, for a visitor the campaign is for or for the admin trying it out. */
@@ -211,7 +223,7 @@ export async function campaignPanel(
     words: campaignWords(settings),
     lang: panelLang(asker),
     caption: filmCaption(settings),
-    skip: settings.skip,
+    way: numberSends(settings, preview?.kind === "act") ? ("chat" as const) : ("direct" as const),
     film: {
       ...filmToWatch(settings.film),
       about: clip && `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}, ${Math.round(clip.bytes / 1_000_000)} MB`,
@@ -253,34 +265,46 @@ export type CampaignAnswer = {
    * code is waiting.
    */
   ask: { message: string; number: string; chat: string; left: number } | null;
-  /** Whether our WhatsApp answers right now. */
-  online: boolean;
-  /** Whether going on without sharing is offered. It always is when there is no other way. */
-  skip: boolean;
+  /**
+   * How the film gets to the visitor. chat: our number sends it. direct: they
+   * share it straight from the page, while our WhatsApp is away or has sent them
+   * enough of them.
+   */
+  way: "chat" | "direct";
+  /** Whether they took it straight from the page, and did not come back without sharing. */
+  taken: boolean;
+  /** "I've shared it" came sooner than anybody can post a film. */
+  early?: true;
   /** Only for somebody who is through: opens the compressor. */
   pass?: string;
 };
 
 export function answerFor(visit: Visit, settings: CampaignSettings): CampaignAnswer {
+  const acted = visit.preview === "act";
   const bot = readBotStatus();
-  const online = visit.preview === "act" || bot?.campaign === true;
   const waiting =
     visit.state === "CODE_ISSUED" ||
     (visit.state === "RETRY_AVAILABLE" && visit.code !== null && codeWaits(stickerStoreDir(), visit.code));
-  const number = visit.preview === "act" ? "94000000000" : bot?.number;
+  const number = acted ? "94000000000" : bot?.number;
   const message = visit.code ? codeMessage(visit.code) : "";
   const left = visit.codeUntil - Date.now();
+  const ask =
+    waiting && message && number && left > 0
+      ? { message, number: `+${number}`, chat: `https://wa.me/${number}?text=${encodeURIComponent(message)}`, left }
+      : null;
+
+  // While a film is on its way, a short gap in our connection is no reason to change the plan.
+  const sending = visit.state === "CODE_RECEIVED" || visit.state === "VIDEO_SEND_PENDING";
+  const there = settings.chat && (acted || bot?.campaign === true || (sending && Date.now() - visit.since < 20_000));
+  const another = numberSends(settings, acted) && visit.why !== "limit" && visit.codes < settings.codesPerVisit;
   return {
     state: visit.state,
     since: visit.since,
     film: visit.film,
     why: visit.why,
     tapped: visit.tapped !== null,
-    ask:
-      waiting && message && number && left > 0
-        ? { message, number: `+${number}`, chat: `https://wa.me/${number}?text=${encodeURIComponent(message)}`, left }
-        : null,
-    online,
-    skip: settings.skip || !online || visit.why === "limit",
+    ask,
+    way: there && (sending || ask !== null || another) ? "chat" : "direct",
+    taken: visit.direct !== null,
   };
 }
