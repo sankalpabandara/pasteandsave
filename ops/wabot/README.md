@@ -29,8 +29,8 @@ the page hides its WhatsApp button.
 
 While the campaign in front of the Status compressor runs
 (`docs/sri-lanka-campaign.md`), its visitors send `UNLOCK <16 hex digits>` in a
-private chat. `campaign.mjs` answers with our film and its caption, and once
-WhatsApp took the film, with a message on how to share it.
+private chat. `campaign.mjs` answers with the steps and our film with its
+caption, and once WhatsApp took the film, with a message of thanks.
 
 - The codes are in `campaign/codes` in the shared folder. One works once. After
   a failure it is put back, so the same message works again.

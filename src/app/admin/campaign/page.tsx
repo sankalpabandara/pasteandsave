@@ -66,7 +66,7 @@ export default async function CampaignPage({ searchParams }: Props) {
   const steps: { label: string; visits: number; note?: string }[] = [
     { label: "Saw the campaign", visits: counts.shown },
     { label: "Got a code to send us", visits: counts.issued },
-    { label: "Tapped Get Video on WhatsApp", visits: counts.tapped },
+    { label: "Tapped the button that opens WhatsApp", visits: counts.tapped },
     { label: "Sent us the code", visits: counts.received },
     { label: "WhatsApp took the film from us", visits: counts.sent },
     { label: "The film reached the phone", visits: counts.delivered, note: "A phone that is off or hides it can be missing here." },

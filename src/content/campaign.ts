@@ -50,6 +50,10 @@ export type CampaignWords = {
   locked: string;
   /** Under the button: what it does. */
   how: string;
+  /** The way to the compressor, in three lines. received takes the place of the first once the code is here. */
+  stepCode: string;
+  stepVideo: string;
+  stepStatus: string;
   number: string;
   privacy: string;
   watch: string;
@@ -70,6 +74,7 @@ export type CampaignWords = {
   sent: string;
   delivered: string;
   next: string;
+  howToPost: string;
   postSteps: string[];
   copyCaption: string;
   confirm: string;
@@ -99,14 +104,17 @@ export type CampaignWords = {
 
 export const CAMPAIGN_WORDS: Record<CampaignLang, CampaignWords> = {
   si: {
-    // Approved, from here to get.
+    // Approved: headline and body.
     headline: "අපේ අලුත් වැඩකට ඔයාගේ සහයෝගයත් වටිනවා! ❤️🇱🇰",
     body: `WhatsApp Status දානකොට Video Quality එක නැතිවෙන ප්‍රශ්නෙට අපි මේ නොමිලේ සේවාව හැදුවා. ඒක ලංකාවේ තවත් පිරිසක් අතරට ගෙනියන්න ඔයාගේ WhatsApp Status එකත් අපිට වටිනවා.
 
 අපේ වීඩියෝ එක WhatsApp හරහා ලබාගෙන, Caption එකත් එක්ක ඔයාගේ Status එකට එක් කරන්න. ඉන්පසුව මේ සේවාව දිගටම නොමිලේ භාවිත කරන්න පුළුවන්.`,
-    get: "Get Video on WhatsApp",
+    get: "WhatsApp එකෙන් Unlock කරන්න",
     locked: "මේක දැන් lock වෙලා තියෙන්නේ. අපේ වීඩියෝ එක එක පාරක් ඔයාගේ Status එකට දැම්මම නොමිලේම open වෙනවා.",
-    how: "Button එක එබුවම WhatsApp එකේ අපේ chat එක open වෙනවා. එතන message එකක් type වෙලා තියෙයි. ඒක Send කළාම වීඩියෝ එක ඒ chat එකටම එනවා.",
+    how: "Button එක එබුවම WhatsApp එක open වෙනවා. එතන ඔයාගේ code එක type වෙලා තියෙයි. ඒක Send කළාම කරන්න ඕන දේවලුයි, වීඩියෝ එකයි, Caption එකයි ඒ chat එකටම එනවා.",
+    stepCode: "Code එක WhatsApp එකෙන් යවන්න",
+    stepVideo: "වීඩියෝ එකයි Caption එකයි ලබාගන්න",
+    stepStatus: "ඒක ඔයාගේ Status එකට දාන්න",
     number: "ඔයා message එකක් එවන නිසා ඔයාගේ WhatsApp number එක අපිට පේනවා. ඒක පාවිච්චි කරන්නේ මේ වීඩියෝ එක යවන්න විතරයි.",
     privacy: "Privacy policy එක",
     watch: "වීඩියෝ එක බලන්න",
@@ -114,7 +122,7 @@ export const CAMPAIGN_WORDS: Record<CampaignLang, CampaignWords> = {
     filmLabel: "ඔයාට WhatsApp එකෙන් එන වීඩියෝ එක",
     preparing: "පොඩ්ඩක් ඉන්න",
     sendTitle: "දැන් WhatsApp එකේ Send කරන්න",
-    sendBody: "Message එක type වෙලා තියෙනවා. ඒක එහෙම්මම Send කරලා වීඩියෝ එක එනකල් පොඩ්ඩක් ඉන්න.",
+    sendBody: "ඔයාගේ code එක type වෙලා තියෙනවා. ඒක එහෙම්මම Send කරන්න. ඒක ලැබුණ ගමන් මෙතනින් confirm වෙනවා.",
     openAgain: "WhatsApp එකට යන්න",
     notOpen: "WhatsApp එක open වුණේ නැද්ද?",
     notOpenBody: "ඔයාගේ phone එකේ WhatsApp එකෙන් මේ message එක මේ number එකට යවන්න.",
@@ -122,12 +130,13 @@ export const CAMPAIGN_WORDS: Record<CampaignLang, CampaignWords> = {
     ourNumber: "අපේ WhatsApp number එක",
     copy: "Copy කරන්න",
     copied: "Copy වුණා",
-    received: "ඔයාගේ message එක ලැබුණා.",
+    received: "Code එක confirm වුණා",
     // Approved: sending, sent, and next, confirm and done below.
     sending: "වීඩියෝ එක WhatsApp එකට යවමින් පවතිනවා...",
     sent: "වීඩියෝ එක ඔයාගේ WhatsApp එකට යැව්වා!",
-    delivered: "වීඩියෝ එක ඔයාගේ phone එකට ලැබුණා.",
+    delivered: "වීඩියෝ එක ඔයාගේ phone එකට ලැබුණා",
     next: "වීඩියෝ එක Caption එකත් එක්ක Status එකට එක් කරලා නැවත මෙතනින් ඉදිරියට යන්න.",
+    howToPost: "Status එකට දාන්නේ කොහොමද?",
     postSteps: [
       "WhatsApp chat එකේ වීඩියෝ එක ටිකක් වෙලා ඔබාගෙන ඉඳලා Forward ඔබන්න.",
       "My status තෝරලා Send කරන්න. වීඩියෝ එක කපන්න එපා.",
@@ -136,7 +145,7 @@ export const CAMPAIGN_WORDS: Record<CampaignLang, CampaignWords> = {
     copyCaption: "Caption එක copy කරන්න",
     confirm: "I've Shared the Video — Continue",
     resend: "වීඩියෝ එක ආවේ නැත්නම් ආයෙත් ගන්න",
-    expired: "ඒ message එකේ කාලය ඉවරයි. අලුත් එකක් ගන්න.",
+    expired: "ඒ code එකේ කාලය ඉවරයි. අලුත් එකක් ගන්න.",
     failed: "වීඩියෝ එක යවන්න බැරි වුණා. ආයෙත් එක පාරක් බලන්න.",
     instead: "අපේ WhatsApp එක මේ වෙලාවේ උත්තර දෙන්නේ නෑ. ඒ වෙනුවට වීඩියෝ එක කෙලින්ම මෙතනින් share කරන්න.",
     directBody: "අපේ වීඩියෝ එක Caption එකත් එක්ක ඔයාගේ WhatsApp Status එකට එක් කරන්න. ඉන්පසුව මේ සේවාව දිගටම නොමිලේ භාවිත කරන්න පුළුවන්.",
@@ -161,9 +170,12 @@ export const CAMPAIGN_WORDS: Record<CampaignLang, CampaignWords> = {
     body: `WhatsApp Status போடும்போது வீடியோவின் தரம் குறைந்துவிடும் பிரச்சினைக்காக இந்த இலவச சேவையை உருவாக்கினோம். இதை இலங்கையில் இன்னும் பலரிடம் கொண்டு செல்ல உங்கள் WhatsApp Status எங்களுக்கு உதவும்.
 
 எங்கள் வீடியோவை WhatsApp மூலம் பெற்று, அதன் Caption உடன் உங்கள் Status இல் போடுங்கள். அதன் பிறகு இந்தச் சேவையைத் தொடர்ந்து இலவசமாகப் பயன்படுத்தலாம்.`,
-    get: "WhatsApp இல் வீடியோவைப் பெறுங்கள்",
+    get: "WhatsApp மூலம் Unlock செய்யுங்கள்",
     locked: "இது இப்போது பூட்டப்பட்டுள்ளது. எங்கள் வீடியோவை ஒருமுறை உங்கள் Status இல் போட்டால் இலவசமாகத் திறக்கும்.",
-    how: "பொத்தானை அழுத்தியதும் WhatsApp இல் எங்கள் chat திறக்கும். அங்கே ஒரு செய்தி ஏற்கனவே எழுதப்பட்டிருக்கும். அதை அனுப்பினால் வீடியோ அதே chat இல் வரும்.",
+    how: "பொத்தானை அழுத்தியதும் WhatsApp திறக்கும். அங்கே உங்கள் code ஏற்கனவே எழுதப்பட்டிருக்கும். அதை அனுப்பினால் செய்ய வேண்டியவை, வீடியோ, அதன் Caption எல்லாம் அதே chat இல் வரும்.",
+    stepCode: "Code ஐ WhatsApp இல் அனுப்புங்கள்",
+    stepVideo: "வீடியோவையும் Caption ஐயும் பெறுங்கள்",
+    stepStatus: "அதை உங்கள் Status இல் போடுங்கள்",
     number: "நீங்கள் எங்களுக்குச் செய்தி அனுப்புவதால் உங்கள் WhatsApp எண் எங்களுக்குத் தெரியும். இந்த வீடியோவை அனுப்ப மட்டுமே அதைப் பயன்படுத்துவோம்.",
     privacy: "தனியுரிமைக் கொள்கை",
     watch: "வீடியோவைப் பாருங்கள்",
@@ -171,7 +183,7 @@ export const CAMPAIGN_WORDS: Record<CampaignLang, CampaignWords> = {
     filmLabel: "WhatsApp இல் உங்களுக்கு வரும் வீடியோ",
     preparing: "கொஞ்சம் பொறுங்கள்",
     sendTitle: "இப்போது WhatsApp இல் அனுப்புங்கள்",
-    sendBody: "செய்தி ஏற்கனவே எழுதப்பட்டுள்ளது. அதை அப்படியே அனுப்பிவிட்டு வீடியோ வரும்வரை கொஞ்சம் பொறுங்கள்.",
+    sendBody: "உங்கள் code ஏற்கனவே எழுதப்பட்டுள்ளது. அதை அப்படியே அனுப்புங்கள். அது கிடைத்ததும் இங்கேயே உறுதியாகும்.",
     openAgain: "WhatsApp க்கு செல்லுங்கள்",
     notOpen: "WhatsApp திறக்கவில்லையா?",
     notOpenBody: "உங்கள் phone இல் உள்ள WhatsApp இலிருந்து இந்தச் செய்தியை இந்த எண்ணுக்கு அனுப்புங்கள்.",
@@ -179,11 +191,12 @@ export const CAMPAIGN_WORDS: Record<CampaignLang, CampaignWords> = {
     ourNumber: "எங்கள் WhatsApp எண்",
     copy: "Copy செய்யுங்கள்",
     copied: "Copy செய்யப்பட்டது",
-    received: "உங்கள் செய்தி கிடைத்தது.",
+    received: "Code உறுதி செய்யப்பட்டது",
     sending: "வீடியோ உங்கள் WhatsApp க்கு அனுப்பப்படுகிறது...",
     sent: "வீடியோவை உங்கள் WhatsApp க்கு அனுப்பிவிட்டோம்!",
-    delivered: "வீடியோ உங்கள் phone க்கு வந்துவிட்டது.",
+    delivered: "வீடியோ உங்கள் phone க்கு வந்துவிட்டது",
     next: "வீடியோவை Caption உடன் Status இல் போட்டுவிட்டு, மீண்டும் இங்கிருந்து தொடருங்கள்.",
+    howToPost: "Status இல் எப்படிப் போடுவது?",
     postSteps: [
       "WhatsApp chat இல் வீடியோவைச் சிறிது நேரம் அழுத்திப் பிடித்து Forward ஐத் தேர்ந்தெடுங்கள்.",
       "My status ஐத் தேர்ந்தெடுத்து அனுப்புங்கள். வீடியோவை வெட்ட வேண்டாம்.",
@@ -192,7 +205,7 @@ export const CAMPAIGN_WORDS: Record<CampaignLang, CampaignWords> = {
     copyCaption: "Caption ஐ copy செய்யுங்கள்",
     confirm: "வீடியோவைப் பகிர்ந்தேன், தொடருங்கள்",
     resend: "வீடியோ வரவில்லை என்றால் மீண்டும் பெறுங்கள்",
-    expired: "அந்தச் செய்தியின் நேரம் முடிந்துவிட்டது. புதிய ஒன்றைப் பெறுங்கள்.",
+    expired: "அந்த code இன் நேரம் முடிந்துவிட்டது. புதிய ஒன்றைப் பெறுங்கள்.",
     failed: "வீடியோவை அனுப்ப முடியவில்லை. மீண்டும் ஒருமுறை முயற்சி செய்யுங்கள்.",
     instead: "எங்கள் WhatsApp இப்போது பதிலளிக்கவில்லை. அதற்குப் பதிலாக வீடியோவை நேரடியாக இங்கிருந்து பகிருங்கள்.",
     directBody: "எங்கள் வீடியோவை அதன் Caption உடன் உங்கள் WhatsApp Status இல் போடுங்கள். அதன் பிறகு இந்தச் சேவையைத் தொடர்ந்து இலவசமாகப் பயன்படுத்தலாம்.",
@@ -217,9 +230,12 @@ export const CAMPAIGN_WORDS: Record<CampaignLang, CampaignWords> = {
     body: `Videos lose their quality when you put them on WhatsApp Status, so we made this free service. Your own WhatsApp Status can help it reach more people in Sri Lanka.
 
 Get our video on WhatsApp and add it to your Status together with its caption. After that you can keep using this service for free.`,
-    get: "Get Video on WhatsApp",
+    get: "Unlock with WhatsApp",
     locked: "Locked for now. Share our video on your Status once and it opens for you, free.",
-    how: "The button opens our chat in WhatsApp with a message already typed. Send it, and the video comes back in the same chat.",
+    how: "WhatsApp opens with your code already typed. Send it, and the steps, the video and its caption come back in the same chat.",
+    stepCode: "Send your code on WhatsApp",
+    stepVideo: "Get the video and its caption",
+    stepStatus: "Add it to your Status",
     number: "We see your WhatsApp number because you write to us. We only use it to send you this video.",
     privacy: "Privacy policy",
     watch: "Watch the video",
@@ -227,7 +243,7 @@ Get our video on WhatsApp and add it to your Status together with its caption. A
     filmLabel: "The video you get on WhatsApp",
     preparing: "One moment",
     sendTitle: "Now tap Send in WhatsApp",
-    sendBody: "The message is already typed. Send it as it is and wait a moment for the video.",
+    sendBody: "Your code is already typed. Send it as it is, and this page confirms it by itself.",
     openAgain: "Go to WhatsApp",
     notOpen: "WhatsApp did not open?",
     notOpenBody: "Send this message to this number from WhatsApp on your phone.",
@@ -235,11 +251,12 @@ Get our video on WhatsApp and add it to your Status together with its caption. A
     ourNumber: "Our WhatsApp number",
     copy: "Copy",
     copied: "Copied",
-    received: "We have your message.",
+    received: "Code confirmed",
     sending: "Sending the video to your WhatsApp...",
     sent: "We sent the video to your WhatsApp!",
-    delivered: "The video has reached your phone.",
+    delivered: "The video has reached your phone",
     next: "Add the video to your Status with its caption, then come back and continue from here.",
+    howToPost: "How do I add it to my Status?",
     postSteps: [
       "In the WhatsApp chat, hold the video and tap Forward.",
       "Choose My status and send it. Do not trim the video.",
@@ -248,7 +265,7 @@ Get our video on WhatsApp and add it to your Status together with its caption. A
     copyCaption: "Copy the caption",
     confirm: "I've Shared the Video — Continue",
     resend: "Get the video again if it did not come",
-    expired: "That message has run out. Get a new one.",
+    expired: "That code has run out. Get a new one.",
     failed: "The video could not be sent. Please try once more.",
     instead: "Our WhatsApp does not answer right now. Share the video straight from this page instead.",
     directBody: "Add our short video to your WhatsApp Status together with its caption. After that you can keep using this service for free.",

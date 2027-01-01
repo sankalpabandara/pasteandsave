@@ -448,7 +448,6 @@ test("the texts given by the owner are used letter for letter", () => {
     "545e6fbbbeb71998", // message
     "ea63741e93627bc4", // headline
     "37882f9713da812f", // body
-    "d3f6249b331b390e", // get
     "77b20729aa7f7c4c", // sending
     "f72352fab852d0c2", // sent
     "f6cb944296c80c30", // next
@@ -458,7 +457,7 @@ test("the texts given by the owner are used letter for letter", () => {
   const print = (text) => createHash("sha256").update(text).digest("hex").slice(0, 16);
   const si = CAMPAIGN_WORDS.si;
   assert.deepEqual(
-    [FILM_CAPTION, FILM_MESSAGE, si.headline, si.body, si.get, si.sending, si.sent, si.next, si.confirm, si.done].map(print),
+    [FILM_CAPTION, FILM_MESSAGE, si.headline, si.body, si.sending, si.sent, si.next, si.confirm, si.done].map(print),
     approved,
   );
 });

@@ -17,9 +17,11 @@ Tamil are one tap away, and the choice stays for two days.
 
 There is always a way through the lock that works:
 
-1. **From our WhatsApp number.** The visitor sends us a message that is already
-   typed, and the film comes back in the chat, to forward to their Status. The
-   film is already in the form WhatsApp keeps, so it arrives sharp.
+1. **From our WhatsApp number.** The button opens WhatsApp with a code already
+   typed. Once the visitor sends it, the page says that the code is confirmed,
+   and the steps and the film with its caption come back in the chat, to forward
+   to their Status. The film is already in the form WhatsApp keeps, so it arrives
+   sharp.
 2. **Straight from the page**, whenever our number does not send it: it is not
    connected, the day's or the person's films are used up, the visit has no code
    left, or the admin page says so. On a phone the button opens the share menu
@@ -81,9 +83,9 @@ What was there before, and is used again:
 | --- | --- | --- |
 | A visitor the campaign is for sees the lock | site | `NEW_VISITOR`, `ELIGIBILITY_CHECKED`, `CAMPAIGN_LOCKED` |
 | The button gets a message: `UNLOCK` and 16 characters, good once and for 30 minutes | site | `CODE_ISSUED` |
-| The visitor presses Send, the message arrives | bot | `CODE_RECEIVED` |
-| The film is on its way | bot | `VIDEO_SEND_PENDING` |
-| WhatsApp's server took it. The visitor also gets the message on how to share it | bot | `VIDEO_SENT` |
+| The visitor presses Send, the message arrives. The page confirms the code | bot | `CODE_RECEIVED` |
+| The visitor gets the steps, and the film is on its way | bot | `VIDEO_SEND_PENDING` |
+| WhatsApp's server took it. The visitor also gets a message of thanks | bot | `VIDEO_SENT` |
 | The phone told WhatsApp that it has it | bot | `VIDEO_DELIVERED` |
 | The visitor takes the film straight from the page, or closes the share menu without sharing it | visitor | no state, the notes `direct` and `back` |
 | "I've Shared the Video". After the share menu of a phone the page says it for them | visitor | `USER_SHARE_CONFIRMED`, `ACCESS_UNLOCKED` |
@@ -188,9 +190,8 @@ browsers keep the two files in `public/film` for a year.
   the admin page once that works.
 - The lock has no way around it. Somebody who does not want to share the film
   cannot use the compressor while the campaign runs in their country.
-- The pictures of the locked compressor, `public/film/locked-*.webp`, are
-  screenshots of the real one, made soft. Take new ones, with a new name, when it
-  looks different.
+- The padlock and its chains are a drawing, `public/film/lock-1.svg` for phones and
+  `lock-wide-1.svg` for wider screens. A changed one needs a new name.
 - The Tamil texts, and the small Sinhala lines that were not in the approved
   copy, were written for this page. Somebody who speaks the language should read
   them. `src/content/campaign.ts` says which ones are approved.
@@ -230,7 +231,7 @@ New:
 - `src/app/api/campaign`, `src/app/api/admin/campaign`, `src/app/admin/campaign`
 - `src/components/StatusCampaign.tsx`, `ask-campaign.ts`, `use-share-film.ts`, `admin/CampaignButtons.tsx`, `admin/CampaignEditor.tsx`, and `src/lib/share-kind.ts`
 - `ops/wabot/campaign.mjs`
-- `media/siripala.mp4`, `public/film/siripala.mp4`, `public/film/siripala.jpg`, `public/film/locked-*.webp`
+- `media/siripala.mp4`, `public/film/siripala.mp4`, `public/film/siripala.jpg`, `public/film/lock-1.svg`, `public/film/lock-wide-1.svg`
 - `test/campaign.test.mjs`, `test/campaign-bot.test.mjs`, `test/fake-whatsapp.mjs`
 
 Changed:

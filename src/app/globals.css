@@ -492,52 +492,29 @@ body:has(.wa)::before {
 
 /* ---- the locked Status compressor ---- */
 
-/* Pictures of the real compressor, out of focus already. On a phone its buttons
-   are behind the padlock. On a wide screen there is one of it on each side of
-   the words, across the whole page. */
-.locked-strip {
+/* A padlock that holds chains across the whole page. The box is as high as the
+   padlock. The chains run on to both sides, past what stands above and below. */
+.lock-picture {
   position: relative;
-  display: grid;
-  place-items: center;
-  aspect-ratio: 600 / 256;
-  width: min(100%, 31rem);
-  margin-inline: auto;
+  z-index: -1;
+  height: 8.25rem;
+  margin-top: 0.25rem;
 }
-.locked-strip::before {
+.lock-picture::before {
   content: "";
   position: absolute;
-  inset: 0;
-  background: url("/film/locked-options-1.webp") center / 100% auto no-repeat;
-  mask-image: linear-gradient(transparent, #000 12%, #000 78%, transparent);
+  inset: -4.25rem -1.25rem auto;
+  height: 20.625rem;
+  background: url("/film/lock-1.svg") center top no-repeat;
 }
-.dark .locked-strip::before {
-  background-image: url("/film/locked-options-dark-1.webp");
-}
-.locked-tool {
-  display: none;
-}
-@media (min-width: 64rem) {
-  .locked-strip {
-    aspect-ratio: auto;
-    padding-top: 1.5rem;
+@media (min-width: 40rem) {
+  .lock-picture {
+    height: 8.875rem;
+    margin-top: 0.5rem;
   }
-  .locked-strip::before {
-    display: none;
-  }
-  .locked-tool {
-    --choose: url("/film/locked-choose-1.webp");
-    --ready: url("/film/locked-ready-1.webp");
-    display: block;
-    position: absolute;
-    z-index: -1;
-    inset: 0;
-    background:
-      var(--choose) calc(50% - 39rem) 1.5rem / 31rem auto no-repeat,
-      var(--ready) calc(50% + 39rem) 1.5rem / 31rem auto no-repeat;
-    mask-image: linear-gradient(#000 75%, transparent);
-  }
-  .dark .locked-tool {
-    --choose: url("/film/locked-choose-dark-1.webp");
-    --ready: url("/film/locked-ready-dark-1.webp");
+  .lock-picture::before {
+    top: -9rem;
+    height: 35rem;
+    background-image: url("/film/lock-wide-1.svg");
   }
 }

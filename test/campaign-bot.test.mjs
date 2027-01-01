@@ -44,13 +44,19 @@ async function desk(t) {
   const name = await shelveFilm(store, original);
   const sent = [];
   const logs = [];
-  const said = { failing: false };
+  const said = { failing: false, stepsFailing: false };
+  // The first answer to a code, and how many other messages went out before it.
+  const steps = [];
   let work = Promise.resolve();
   const bot = campaignBot({
     store,
     queue: (job) => void (work = work.then(job)),
     send: async (chat, content, options) => {
       if (content.video && said.failing) throw new Error("upload failed");
+      if (/Your code is confirmed/.test(content.text)) {
+        if (said.stepsFailing) throw new Error("no connection");
+        return void steps.push({ chat, after: sent.length });
+      }
       const fresh = content.video && !options.mediaCache.has("x");
       options?.mediaCache.set("x", "the upload");
       sent.push({ chat, ...(content.video ? { film: content, id: options.messageId, fresh } : { text: content.text }) });
@@ -68,7 +74,7 @@ async function desk(t) {
     }
   };
   return {
-    store, bot, sent, logs, said, settle, name,
+    store, bot, sent, steps, logs, said, settle, name,
     async visit({ perPerson = 3, film = name } = {}) {
       const { cookie, visit } = await startVisit(store, { campaign: "a 1" });
       const order = { film: { name: film, width: 720, height: 1280, seconds: 59.5 }, caption: "the caption", message: "the message", perPerson };
@@ -83,7 +89,7 @@ async function desk(t) {
   };
 }
 
-test("one code gives one film with its caption, and the message only once WhatsApp took the film", async (t) => {
+test("one code gives the steps and one film with its caption, and the message only once WhatsApp took the film", async (t) => {
   const d = await desk(t);
   const v = await d.visit();
   await d.bot.message(v.code, CHAT, CHAT);
@@ -91,6 +97,7 @@ test("one code gives one film with its caption, and the message only once WhatsA
   await d.bot.message(v.code, "94770000002@s.whatsapp.net", "94770000002@s.whatsapp.net");
   await d.settle();
   assert.equal(d.sent.length, 1, "three times the same code, one film, and no message yet");
+  assert.deepEqual(d.steps, [{ chat: CHAT, after: 0 }], "the steps once, before the film");
   const [{ film, id, chat }] = d.sent;
   assert.equal(chat, CHAT);
   assert.deepEqual(film, {
@@ -183,6 +190,16 @@ test("without an answer for a minute it counts as failed, and a late answer take
   assert.equal(codeWaits(d.store, v.code), false, "it must not go out twice");
 });
 
+test("the film comes even when the steps could not be sent", async (t) => {
+  const d = await desk(t);
+  d.said.stepsFailing = true;
+  const v = await d.visit();
+  await d.say(v.code);
+  assert.deepEqual([d.steps.length, d.sent.length], [0, 1]);
+  assert.ok(d.sent[0].film);
+  assert.deepEqual(await d.states(v), ["VIDEO_SEND_PENDING", null, null]);
+});
+
 test("one person gets a few films a day, from however many visits", async (t) => {
   const d = await desk(t);
   for (let i = 0; i < 2; i++) {
@@ -195,6 +212,7 @@ test("one person gets a few films a day, from however many visits", async (t) =>
   await d.say(third.code);
   assert.deepEqual(d.sent.slice(before).map((m) => Object.keys(m)), [["chat", "text"]], "an answer, no film");
   assert.match(d.sent.at(-1).text, /again today/);
+  assert.equal(d.steps.length, 2, "and no steps for a film that does not come");
   assert.deepEqual(await d.states(third), ["RETRY_AVAILABLE", null, "limit"]);
   assert.equal(codeWaits(d.store, third.code), false);
 
@@ -286,6 +304,9 @@ test("the whole bot: from the visitor's message to the receipt, and the site kno
   assert.match((await next()).text, /private chat/);
   const [first, second] = ["200000000000001@lid", "94770000002@s.whatsapp.net"];
   say(first, codeMessage(one.code));
+  const steps = await next();
+  assert.equal(steps.chat, first);
+  assert.match(steps.text, /Your code is confirmed[^]*1\. Hold the video[^]*3\. Go back to the website/);
   assert.deepEqual(await next(), { chat: first, clip: "the film", width: 720, height: 1280, seconds: 60, caption: "the caption" });
   await one.reaches("VIDEO_DELIVERED");
   assert.deepEqual(await next(), { chat: first, text: "the message" });
@@ -293,11 +314,13 @@ test("the whole bot: from the visitor's message to the receipt, and the site kno
   bot.send({ refusing: "463" });
   const two = await visit();
   say(second, codeMessage(two.code));
+  assert.match((await next()).text, /Your code is confirmed/);
   assert.ok((await next()).clip);
   await two.reaches("RETRY_AVAILABLE");
   assert.match((await next()).text, /did not go through/);
   bot.send({ refusing: null });
   say(second, codeMessage(two.code));
+  assert.match((await next()).text, /Your code is confirmed/);
   assert.ok((await next()).clip);
   await two.reaches("VIDEO_DELIVERED");
 

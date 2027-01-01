@@ -35,6 +35,8 @@ const PRIMARY =
   "flex min-h-13 w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-6 py-3 text-center text-lg font-semibold text-balance text-white transition-colors hover:bg-violet-700 disabled:opacity-60";
 const SECONDARY =
   "flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-black/20 px-4 py-2 text-center font-semibold text-balance text-neutral-800 transition-colors hover:bg-black/5 disabled:opacity-60 dark:border-white/25 dark:text-neutral-100 dark:hover:bg-white/10";
+const SUMMARY =
+  "flex min-h-11 cursor-pointer list-none items-center justify-center gap-1 text-neutral-800 marker:content-none dark:text-neutral-200 [&::-webkit-details-marker]:hidden";
 const QUIET = "min-h-11 text-neutral-700 underline underline-offset-2 disabled:opacity-60 dark:text-neutral-300";
 const HEADING = "mx-auto max-w-3xl text-xl font-bold text-balance text-neutral-900 sm:text-2xl dark:text-white";
 const TEXT = "mx-auto max-w-2xl leading-relaxed text-balance text-neutral-800 sm:text-lg dark:text-neutral-200";
@@ -73,12 +75,6 @@ function viewOf(now: CampaignAnswer | null, away: boolean): View {
   return now.taken ? "taken" : "start";
 }
 
-const Padlock = () => (
-  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" className="size-8" fill="currentColor">
-    <path d="M7 10V7.5a5 5 0 0 1 10 0V10h.5A2.5 2.5 0 0 1 20 12.5v6a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 18.5v-6A2.5 2.5 0 0 1 6.5 10H7Zm2.2 0h5.6V7.5a2.8 2.8 0 0 0-5.6 0V10Z" />
-  </svg>
-);
-
 const WhatsAppIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" className="size-5 shrink-0" fill="currentColor">
     <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z" />
@@ -116,6 +112,36 @@ function Copy({ text, label, done, className }: { text: string; label: string; d
     <button type="button" className={className} onClick={() => void copyText(text).then(setCopied)}>
       <span aria-live="polite">{copied ? done : label}</span>
     </button>
+  );
+}
+
+/** The way to the compressor. What is done has a tick, and what the page waits for turns. */
+function Steps({ at, lines }: { at: number; lines: string[] }) {
+  return (
+    <ol className="mx-auto grid w-fit gap-3 py-1 text-left sm:text-lg">
+      {lines.map((text, i) => (
+        <li
+          key={i}
+          aria-current={i === at ? "step" : undefined}
+          className={`flex items-center gap-3 ${i > at ? "text-neutral-600 dark:text-neutral-400" : "font-medium text-neutral-900 dark:text-white"}`}
+        >
+          {i === at && i < 2 ? (
+            <span
+              aria-hidden="true"
+              className="size-7 shrink-0 rounded-full border-2 border-violet-600 border-t-transparent motion-safe:animate-spin"
+            />
+          ) : (
+            <span
+              aria-hidden="true"
+              className={`grid size-7 shrink-0 place-items-center rounded-full text-sm font-semibold ${i < at ? "bg-violet-600 text-white" : "border-2 border-current"}`}
+            >
+              {i < at ? <StickerIcon name="check" className="size-5" /> : i + 1}
+            </span>
+          )}
+          {text}
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -184,6 +210,7 @@ function Lock({
 
   const page = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
+  const actions = useRef<HTMLDivElement>(null);
   const beginning = useRef<Promise<CampaignAnswer | null> | null>(null);
   // Answers can overtake each other. An older one never replaces a newer one.
   const turns = useRef({ asked: 0, shown: 0 });
@@ -195,6 +222,8 @@ function Lock({
   const away = now !== null && (leftAt === now.since || (now.state === "CODE_ISSUED" && now.tapped));
   const view = viewOf(now, away);
   const direct = (now?.way ?? way) === "direct";
+  // How far the way over our WhatsApp is: the code, the film, the Status.
+  const at = { start: null, waiting: 0, sending: 1, sent: 2, taken: null }[view];
 
   /** Asks the server, shows what it says, and opens the compressor when the visitor is through. */
   async function ask(said?: { do: string }): Promise<CampaignAnswer | null> {
@@ -355,12 +384,15 @@ function Lock({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once each time a code is used up
   }, [renew]);
 
-  // What comes next begins at the top, which can be out of sight by now.
+  // What comes next begins at the top, which can be out of sight by now. On a
+  // small phone it begins at its own heading, so its button is in sight too.
   const shown = useRef(view);
   useEffect(() => {
     if (shown.current === view || !page.current) return;
     shown.current = view;
     showTop(page.current);
+    const button = view !== "start" && actions.current?.querySelector("a, button");
+    if (button && button.getBoundingClientRect().bottom > window.innerHeight) title.current?.scrollIntoView({ block: "start" });
     if (document.activeElement === document.body) title.current?.focus({ preventScroll: true });
   }, [view]);
 
@@ -440,8 +472,6 @@ function Lock({
   return (
     <>
       <div ref={page} className="relative isolate scroll-mt-24 overflow-x-clip px-5 pt-3 pb-14 text-center lg:pt-5">
-        <div aria-hidden="true" className="locked-tool" />
-
         <div role="group" aria-label="Language" className="flex justify-center gap-2">
           {CAMPAIGN_LANGS.map((code) => (
             <button
@@ -457,37 +487,36 @@ function Lock({
           ))}
         </div>
 
-        <div className="locked-strip">
-          <span className="relative grid size-16 place-items-center rounded-full bg-violet-600 text-white ring-6 ring-(--background)">
-            <Padlock />
-          </span>
-        </div>
-        <h1 lang="en" className="font-display mt-2 lg:mt-4 text-3xl font-bold tracking-tight text-balance text-neutral-900 sm:text-4xl dark:text-white">
+        <div aria-hidden="true" className="lock-picture" />
+        <h1
+          lang="en"
+          className={`font-display mx-auto font-bold tracking-tight text-balance text-neutral-900 sm:max-w-none sm:text-4xl dark:text-white ${view === "start" ? "mt-4 max-w-80 text-3xl" : "mt-7 text-lg sm:mt-4"}`}
+        >
           {name}
         </h1>
         {view === "start" && <p className={`mt-2 font-medium ${TEXT}`}>{words.locked}</p>}
 
         <div role="status" className="mt-5 grid gap-3 empty:hidden">
           {view !== "start" && (
-            <h2 ref={title} tabIndex={-1} className={`outline-none! ${HEADING}`}>
+            <h2 ref={title} tabIndex={-1} className={`scroll-mt-24 outline-none! ${HEADING}`}>
               {{ waiting: words.sendTitle, sending: words.sending, sent: words.sent, taken: words.taken }[view]}
             </h2>
           )}
           {view === "waiting" && <p className={TEXT}>{words.sendBody}</p>}
-          {view === "sending" && (
-            <p className={`${TEXT} flex items-center justify-center gap-3`}>
-              <span
-                aria-hidden="true"
-                className="size-5 shrink-0 rounded-full border-2 border-violet-600 border-t-transparent motion-safe:animate-spin"
-              />
-              {words.received}
-            </p>
+          {at !== null && (
+            <Steps
+              at={at}
+              lines={[
+                at > 0 ? words.received : words.stepCode,
+                at > 1 && now?.film === "delivered" ? words.delivered : words.stepVideo,
+                words.stepStatus,
+              ]}
+            />
           )}
-          {view === "sent" && now?.film === "delivered" && <p className={TEXT}>{words.delivered}</p>}
           {(view === "sent" || view === "taken") && <p className={TEXT}>{words.next}</p>}
         </div>
 
-        <div className="mx-auto mt-5 flex max-w-sm flex-col items-center gap-3">
+        <div ref={actions} className="mx-auto mt-5 flex max-w-sm flex-col items-center gap-3">
           {view !== "sent" && alert}
 
           {view === "start" && (
@@ -512,7 +541,7 @@ function Lock({
               {chatButton(words.openAgain, PRIMARY, true)}
               {now?.ask && (
                 <details className="group w-full">
-                  <summary className="flex min-h-11 cursor-pointer list-none items-center justify-center gap-1 text-neutral-800 marker:content-none dark:text-neutral-200 [&::-webkit-details-marker]:hidden">
+                  <summary className={SUMMARY}>
                     {words.notOpen}
                     <StickerIcon name="more" className="size-5 shrink-0 group-open:rotate-180" />
                   </summary>
@@ -543,21 +572,27 @@ function Lock({
 
           {view === "sent" && (
             <>
-              <ol className="grid list-inside list-decimal gap-2 pb-2 text-pretty text-neutral-700 dark:text-neutral-300">
-                {words.postSteps.map((text) => (
-                  <li key={text}>{text}</li>
-                ))}
-              </ol>
-              {copyCaption}
               {alert}
               {confirm}
+              <details className="group w-full">
+                <summary className={SUMMARY}>
+                  {words.howToPost}
+                  <StickerIcon name="more" className="size-5 shrink-0 group-open:rotate-180" />
+                </summary>
+                <ol className="grid list-inside list-decimal gap-2 pt-1 pb-4 text-pretty text-neutral-700 dark:text-neutral-300">
+                  {words.postSteps.map((text) => (
+                    <li key={text}>{text}</li>
+                  ))}
+                </ol>
+                {copyCaption}
+              </details>
               {now?.why === "failed" && (
                 <p role="alert" className="text-neutral-800 dark:text-neutral-200">
                   {words.failed}
                 </p>
               )}
               {now?.state === "CODE_ISSUED" && !direct
-                ? chatButton(words.get, SECONDARY, false)
+                ? chatButton(words.openAgain, SECONDARY, false)
                 : !direct && (
                     <button type="button" disabled={busy} onClick={() => void press("again")} className={QUIET}>
                       {words.resend}

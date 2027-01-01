@@ -1,6 +1,6 @@
 // The campaign in front of the Status compressor. Somebody sends UNLOCK and a
-// code in a private chat, and gets our film with its caption, and after it a
-// message that says how to share it. The site makes the codes and reads what is
+// code in a private chat, and gets the steps, our film with its caption, and
+// after it a message of thanks. The site makes the codes and reads what is
 // written here (src/lib/campaign-store.ts).
 //
 // The bot writes down what WhatsApp told it and nothing more. VIDEO_SENT means
@@ -24,6 +24,15 @@ const UPLOAD_MS = DAY_MS / 2;
 
 // Two languages in one, as the bot does not know who reads it.
 const REPLIES = {
+  confirmed:
+    "✅ Code එක confirm වුණා. වීඩියෝ එකයි Caption එකයි දැන් එනවා.\n\n" +
+    "1. වීඩියෝ එක ටිකක් වෙලා ඔබාගෙන ඉඳලා Forward ඔබන්න.\n" +
+    "2. My status තෝරලා Send කරන්න. වීඩියෝ එක කපන්න එපා.\n" +
+    "3. ආයෙත් website එකට ගිහින් Continue ඔබන්න.\n\n" +
+    "Your code is confirmed. The video and its caption are on the way.\n\n" +
+    "1. Hold the video and tap Forward.\n" +
+    "2. Choose My status and send it. Do not trim the video.\n" +
+    "3. Go back to the website and tap Continue.",
   usedUp:
     "ඒ message එකේ කාලය ඉවරයි, නැත්නම් කලින් පාවිච්චි කරලා. Website එකෙන් අලුත් එකක් ගන්න.\n\n" +
     "That message has run out or was already used. Get a new one on the website.",
@@ -108,6 +117,8 @@ export function campaignBot({ store, queue, send, newId, thumbnail, log }) {
   async function sendFilm(job) {
     const { order, chat, sender } = job;
     if (people.recent(sender).length >= order.perPerson) return fail(job, "limit");
+    // A word back at once, as the film takes a moment. The film does not wait for more than that.
+    await send(chat, { text: REPLIES.confirmed }).catch((err) => log("campaign: could not send the steps:", err?.message || err));
     job.id = newId();
     out.set(job.id, job);
     setTimeout(() => out.delete(job.id), DAY_MS).unref();
