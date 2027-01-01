@@ -45,7 +45,7 @@ check_whatsapp() {
     removed)
       # Once, and again every day until somebody has done it.
       ALERT_COOLDOWN_MIN=1440 send_alert "$WHATSAPP_REMOVED" \
-        "Stickers and Status videos cannot be sent until the number is linked again with the spare phone. Until then the sticker maker gives an MP4, and people share the campaign video straight from the page. The steps are in ops/wabot/README.md, Linking the spare number."
+        "Stickers and Status videos cannot be sent until the number is linked again with the spare phone. Until then the site gives people the file to save instead. The steps are in ops/wabot/README.md, Linking the spare number."
       ;;
     *)
       [ -f "$WHATSAPP_AWAY" ] || touch "$WHATSAPP_AWAY"

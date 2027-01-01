@@ -1,5 +1,8 @@
 # The Sri Lanka campaign
 
+**Switched off on 2 January 2027.** The compressor is open to everybody, without a
+lock. What follows is how the page works while the switch on `/admin/campaign` is on.
+
 New visitors from Sri Lanka find the WhatsApp Status compressor locked. They put
 our film, "සිරිපාලගේ නොමිලේ ආප්ප කඩේ", on their Status once, come back, say so, and
 it opens, right there and for their next visits. There is no button around the
@@ -110,7 +113,7 @@ page says that it was too quick, and the button works a moment later.
 | `campaign/past.jsonl` | when a forgotten visit began and which steps it reached | stays, for the counts |
 | `campaign/films.json` | when the last films went out | 24 hours |
 | The bot's memory | who got how many films | 24 hours, or until it restarts |
-| `wabot-auth` | WhatsApp's keys for each chat, filed under the number. The library needs them | while the number is linked |
+| `wabot/auth` | WhatsApp's keys for each chat, filed under the number. The library needs them | while the number is linked |
 
 No number, address or message text is in the campaign's files, and the bot's log
 puts "someone" in the place of every number.

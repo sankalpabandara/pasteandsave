@@ -15,8 +15,8 @@ module.exports = {
         // link; afterwards the saved session is used.
         BOT_NUMBER: "",
         STICKER_STORE_DIR: "/var/lib/pasteandsave/stickers",
-        WABOT_AUTH_DIR: "/var/lib/pasteandsave/wabot-auth",
-        WABOT_STATE_FILE: "/var/lib/pasteandsave/wabot-state.json",
+        WABOT_AUTH_DIR: "/var/lib/pasteandsave/wabot/auth",
+        WABOT_STATE_FILE: "/var/lib/pasteandsave/wabot/state.json",
       },
     },
   ],

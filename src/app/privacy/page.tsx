@@ -4,6 +4,7 @@ import Footer from "@/components/Footer";
 import JsonLd from "@/components/JsonLd";
 import Link from "next/link";
 import { TOOLS_PAGE } from "@/content/assistant-tools";
+import { readCampaign } from "@/lib/campaign-rules";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -13,7 +14,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
 };
 
-const LAST_UPDATED = "January 1, 2027";
+const LAST_UPDATED = "January 2, 2027";
 
 function Section({
   title,
@@ -37,6 +38,10 @@ function Section({
 }
 
 export default function PrivacyPage() {
+  // Whether the Status compressor asks visitors to share our video first
+  // (docs/sri-lanka-campaign.md). The admin panel switches that on and off.
+  const asksToShare = readCampaign().on;
+
   return (
     <>
       <JsonLd
@@ -111,13 +116,15 @@ export default function PrivacyPage() {
             ones for our chat with you stay on our server, filed under your number, for as long as we use this
             connection.
           </p>
-          <p>
-            In some countries, the Status compressor page first asks you to share a video of ours. If you ask for that
-            video on WhatsApp, we see your number and your message in the same way, and use them only to send it to you.
-            Each person can get it a few times a day, so our server counts that by number and forgets the count after a
-            day. If you share it straight from the page, we do not see your number. We cannot see your Status either way.
-            The page only checks that you got the video and that there was time to post it.
-          </p>
+          {asksToShare && (
+            <p>
+              In some countries, the Status compressor page first asks you to share a video of ours. If you ask for that
+              video on WhatsApp, we see your number and your message in the same way, and use them only to send it to you.
+              Each person can get it a few times a day, so our server counts that by number and forgets the count after a
+              day. If you share it straight from the page, we do not see your number. We cannot see your Status either way.
+              The page only checks that you got the video and that there was time to post it.
+            </p>
+          )}
         </Section>
 
         <Section title="Server logs and IP addresses">
@@ -128,12 +135,14 @@ export default function PrivacyPage() {
             website a request was aimed at and what went wrong, so problems can
             be diagnosed.
           </p>
-          <p>
-            Your IP address also tells our server which country you are in. That
-            decides whether the Status compressor page asks you to share our
-            video first. We look it up in a list on our own server and do not
-            keep the answer.
-          </p>
+          {asksToShare && (
+            <p>
+              Your IP address also tells our server which country you are in. That
+              decides whether the Status compressor page asks you to share our
+              video first. We look it up in a list on our own server and do not
+              keep the answer.
+            </p>
+          )}
           <p>
             Logs are kept only for operating and troubleshooting the service,
             and are not used to build a profile of you or sold to anyone.
@@ -206,15 +215,17 @@ export default function PrivacyPage() {
             dark mode and whether you have accepted the terms notice. That stays
             on your device.
           </p>
-          <p>
-            When the Status compressor page asks you to share our video, it
-            sets a few cookies. One holds a random number for two days, so the
-            page knows which step you are at. One keeps the language you picked
-            there, also for two days. When you go on, one remembers that for up
-            to a year, so you are not asked again. If you came by the link under
-            our video, one can remember that for 30 days, so your visit is
-            counted once. None of them says who you are.
-          </p>
+          {asksToShare && (
+            <p>
+              When the Status compressor page asks you to share our video, it
+              sets a few cookies. One holds a random number for two days, so the
+              page knows which step you are at. One keeps the language you picked
+              there, also for two days. When you go on, one remembers that for up
+              to a year, so you are not asked again. If you came by the link under
+              our video, one can remember that for 30 days, so your visit is
+              counted once. None of them says who you are.
+            </p>
+          )}
         </Section>
 
         <Section title="Analytics and advertising">
@@ -248,7 +259,9 @@ export default function PrivacyPage() {
             <li>Submitted links: cached in memory for about ten minutes.</li>
             <li>Downloaded files: deleted after delivery, within fifteen minutes at most.</li>
             <li>Stickers and clips waiting for WhatsApp: deleted after delivery, or after about an hour.</li>
-            <li>Your steps when we ask you to share our video: two days, then only as a count.</li>
+            {asksToShare && (
+              <li>Your steps when we ask you to share our video: two days, then only as a count.</li>
+            )}
             <li>The keys of your WhatsApp chat with us: as long as we use this connection.</li>
             <li>Server and error logs: kept for operating the service.</li>
             <li>Questions from AI assistants: answered and not stored.</li>

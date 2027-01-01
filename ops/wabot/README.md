@@ -48,8 +48,8 @@ caption, and once WhatsApp took the film, with a message of thanks.
   and receipts that come late are lost. Visitors can go on all the same.
 
 No number is written into these files, and the log has "someone" where
-WhatsApp's library names a person. The library's own key files in `wabot-auth`
-are named by number, and it needs them.
+WhatsApp's library names a person. The library's own key files in the
+session folder are named by number, and it needs them.
 
 ### What WhatsApp does to a clip
 
@@ -100,9 +100,9 @@ way can be banned. Never link the main number.
 | What | Where |
 | --- | --- |
 | Code (a copy of this folder) | `/opt/wabot` |
-| WhatsApp session (secret, never commit) | `/var/lib/pasteandsave/wabot-auth` |
-| Group list | `/var/lib/pasteandsave/wabot-state.json` |
-| Latest pairing code while linking | `/var/lib/pasteandsave/wabot-pairing.json` |
+| WhatsApp session (secret, never commit) | `/var/lib/pasteandsave/wabot/auth` |
+| Group list | `/var/lib/pasteandsave/wabot/state.json` |
+| Latest pairing code while linking | `/var/lib/pasteandsave/wabot/wabot-pairing.json` |
 | Shared with the site | `/var/lib/pasteandsave/stickers` |
 | pm2 process | `pasteandsave-wabot` |
 
@@ -135,7 +135,7 @@ data. The bot checks the sticker part at start and stays offline if it fails.
    the group "PasteAndSave Stickers" and the site starts handing out codes.
 
 If the phone or WhatsApp removes the linked device, the log says so. Delete
-`/var/lib/pasteandsave/wabot-auth` and link again.
+`/var/lib/pasteandsave/wabot/auth` and link again.
 
 `ops/health-watchdog.sh` looks every two minutes and sends an alert at once when
 the number was removed, and after 15 minutes when the bot is away for another
