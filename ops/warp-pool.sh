@@ -298,7 +298,9 @@ check() {
   if [ "$kind" = host ]; then
     # The server's own WARP belongs to warp-rotate.sh; leave it a note when
     # YouTube refused it. A slow one simply sits out until it is fast again.
-    [ "$result" -eq 1 ] && printf '%s pool\n' "$(date -u +%FT%TZ)" >"$APP_DIR/data/proxy-refused"
+    # A new file each time: the site owns data/, so never write through what is there.
+    [ "$result" -eq 1 ] && rm -f "$APP_DIR/data/proxy-refused" &&
+      (set -C; printf '%s pool\n' "$(date -u +%FT%TZ)" >"$APP_DIR/data/proxy-refused")
     return 1
   fi
 
@@ -357,6 +359,8 @@ check() {
 members=()
 publish() {
   local tmp="$POOL_FILE.tmp" first=1 entry name proxy status checked addr why
+  rm -f "$tmp"
+  set -C
   {
     printf '{"updatedAt":%s,"members":[' "$(date +%s)"
     for entry in "${members[@]}"; do
@@ -370,6 +374,7 @@ publish() {
     done
     printf ']}\n'
   } >"$tmp" && mv -f "$tmp" "$POOL_FILE"
+  set +C
 }
 
 # --- the run -------------------------------------------------------------------

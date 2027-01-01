@@ -109,6 +109,8 @@ fi
 rm -rf .next.previous
 [ -d .next ] && mv .next .next.previous
 mv "$BUILD_DIR" .next
+# The site runs as its own user and writes its caches into the build.
+if id pasteandsave >/dev/null 2>&1; then chown -R pasteandsave:pasteandsave .next; fi
 
 pm2 reload "$APP_NAME" --update-env >/dev/null 2>&1 || pm2 restart "$APP_NAME" --update-env >/dev/null 2>&1
 
