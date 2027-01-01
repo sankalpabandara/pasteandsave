@@ -22,13 +22,20 @@
 
     schtasks /Run /TN PasteAndSaveRelay
 
+  The server is named in ~/.ssh/config, so its address and login live in one
+  place on this machine:
+
+    Host pasteandsave-server
+      HostName <address>
+      User <login>
+
   Watch what it is doing:
 
     Get-Content "$env:LOCALAPPDATA\pasteandsave-relay\supervisor.log" -Tail 30 -Wait
 #>
 
 param(
-  [string]$Server = "root@169.58.39.246",
+  [string]$Server = "pasteandsave-server",
   [int]$Port      = 8081,
   [string]$RelayScript = "$PSScriptRoot\home-relay.mjs"
 )

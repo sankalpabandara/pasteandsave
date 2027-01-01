@@ -142,8 +142,8 @@ the Markdown routes to work.
    restart. The address lists load in the background after the process's first
    request, so the first few seconds after a restart still return HTML. That
    fails safe.
-5. **`agents.pasteandsave.com`, only if wanted:** A record at Gransy to
-   169.58.39.246, then `certbot --nginx -d agents.pasteandsave.com`, then a
+5. **`agents.pasteandsave.com`, only if wanted:** a DNS record next to the
+   site's own, then a certificate for `agents.pasteandsave.com`, then a
    server block that proxies to `127.0.0.1:4100` with the request path
    prefixed by `/agent`. The same-origin path already works, so this adds
    nothing but a shorter name.
