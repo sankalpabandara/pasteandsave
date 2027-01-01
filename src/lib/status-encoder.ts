@@ -22,7 +22,8 @@ import {
 import {
   STATUS_AUDIO_KBPS,
   STATUS_MAX_BYTES,
-  STATUS_PRESETS,
+  STATUS_MAX_SECONDS,
+  clipPreset,
   clipRate,
   placePicture,
   tagSquarePixels,
@@ -104,11 +105,11 @@ export async function makeClip(
   onProgress: (share: number) => void,
   signal: AbortSignal,
 ): Promise<StatusClip> {
-  const preset = STATUS_PRESETS[quality];
+  const preset = clipPreset(quality, video.width, video.height);
   const seconds = part.end - part.start;
-  let bitrate = videoBitrate(preset, seconds);
+  let bitrate = videoBitrate(preset, seconds, Math.min(video.duration, STATUS_MAX_SECONDS));
   if (!(await encoderConfig(preset, bitrate, video.rate))) {
-    throw new StatusError(quality === "1080" ? "This device cannot make 1080p clips. Choose 720p and try again." : NO_ENCODER);
+    throw new StatusError(quality === "720" ? NO_ENCODER : "This device cannot make 1080p clips. Choose 720p and try again.");
   }
 
   // Some browsers can write video but not AAC sound. There the sound is kept
@@ -136,9 +137,9 @@ export async function makeClip(
       }
       if (err instanceof StatusError) throw err;
       throw new StatusError(
-        quality === "1080"
-          ? "The video could not be compressed on this device. Close other apps, or choose 720p, and try again."
-          : "The video could not be compressed on this device. Close other apps and try again.",
+        quality === "720"
+          ? "The video could not be compressed on this device. Close other apps and try again."
+          : "The video could not be compressed on this device. Close other apps, or choose 720p, and try again.",
       );
     }
     signal.throwIfAborted();

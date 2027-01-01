@@ -55,7 +55,7 @@ export const STATUS_VIDEO_STEPS: { title: string; body: string }[] = [
   },
   {
     title: "Pick quality and length",
-    body: "1080p keeps the most detail. A long video is cut into parts of 60 or 30 seconds, ready to post one after another.",
+    body: "1080p suits most videos. A long video is cut into parts of 60 or 30 seconds, ready to post one after another.",
   },
   {
     title: "Compress and post",
@@ -77,7 +77,7 @@ export const STATUS_VIDEO_GUIDE: GuideSection[] = [
     heading: "How we keep the detail",
     paragraphs: ["Small things like hair, grass and text go first when a video is compressed. This is what we do about it."],
     points: [
-      "The picture is never cropped or stretched. At 1080p, an ordinary upright phone video keeps every pixel in its own place.",
+      "The picture is never cropped or stretched. In 1080p and Highest, an ordinary upright phone video keeps every pixel in its own place.",
       "Light and colour stay in the form that phone videos use. Turning them into screen colours and back would lose a little each time.",
       "The clip gets much more data than WhatsApp normally gives a video. That is where most of the detail comes from.",
       "The first picture gets extra work, because a compressed video usually starts soft.",
@@ -105,9 +105,9 @@ export const STATUS_VIDEO_GUIDE: GuideSection[] = [
     heading: "What you get",
     paragraphs: [],
     points: [
-      "1080p clips are 1152 by 1920 pixels. 720p clips are 720 by 1280.",
-      "Every clip is an MP4 and under 50 MB. A minute in 1080p is about 46 MB, and in 720p about 24 MB.",
-      "The whole picture is kept. An ordinary upright video gets a thin black strip on the left and right in 1080p. A wide video has black above and below.",
+      "1080p clips are 1152 by 1920 pixels. Highest is 1080 by 1920 for an upright video, and 720p is 720 by 1280.",
+      "Every clip is an MP4 and under 50 MB. Half a minute is about 47 MB in Highest, 34 MB in 1080p and 12 MB in 720p.",
+      "The whole picture is kept. An ordinary upright video gets a thin black strip on the left and right in 1080p, and none in Highest. A wide video has black above and below.",
       "A video with up to 30 frames a second keeps its own speed. A faster one comes down to 30 or 25.",
       "HDR video is turned into normal colour, so it does not look washed out on other phones.",
       "The place where the video was filmed is left out of the new file.",
@@ -142,15 +142,15 @@ export const STATUS_VIDEO_FAQS: { q: string; a: string }[] = [
   },
   {
     q: "Will my WhatsApp Status be perfectly sharp?",
-    a: "We cannot promise that. The clip is made to suit WhatsApp, but WhatsApp decides whether to compress it again, and that differs between phones. Test one short part first.",
+    a: "We cannot promise that. In our own test on one phone in January 2027, all five clips reached the viewer exactly as we made them. But WhatsApp decides whether to compress a clip again, and that differs between phones. Test one short part first.",
   },
   {
     q: "Should I choose 30 or 60 seconds?",
-    a: "60 seconds for most videos. Both look the same, and you have half as many parts to post. Choose 30 if you like short Status updates.",
+    a: "60 seconds for most videos, because you have half as many parts to post. Every part has the same size limit though. In 1080p and Highest, a 30 second part has room for a little more detail.",
   },
   {
-    q: "Should I choose 1080p or 720p?",
-    a: "Start with 1080p. Choose 720p if your phone is older or slow, if the video was filmed in low quality, or to save mobile data. It is about half the size.",
+    q: "Which quality should I choose?",
+    a: "Start with 1080p. Highest has the most detail and leaves no strips at the sides, but its files are large for you and for the people who watch. Some phones also make it smaller when you forward it. If yours does, go back to 1080p. Choose 720p if your phone is older or slow, if the video was filmed in low quality, or to save mobile data.",
   },
   {
     q: "My video is sharp, so why is the clip soft?",

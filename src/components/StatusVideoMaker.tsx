@@ -7,7 +7,10 @@ import {
   STATUS_CAPTION_MAX,
   STATUS_MAX_SECONDS,
   STATUS_PART_SECONDS,
+  clipPreset,
+  partBytes,
   splitParts,
+  videoBitrate,
   type StatusPartSeconds,
   type StatusQuality,
 } from "@/lib/status-clip";
@@ -131,7 +134,7 @@ function Choice<T extends string | number>({
   return (
     <fieldset>
       <legend className="text-sm font-medium text-neutral-700 dark:text-neutral-300">{legend}</legend>
-      <div className="mt-1.5 grid grid-cols-2 gap-2">
+      <div className={`mt-1.5 grid gap-2 ${options.length > 2 ? "grid-cols-3" : "grid-cols-2"}`}>
         {options.map((o) => (
           <label
             key={o.value}
@@ -361,6 +364,13 @@ export default function StatusVideoMaker() {
   const parts = duration ? splitParts(duration, length) : [];
   const total = parts.length;
   const all = total === 2 ? "both parts" : `all ${total} parts`;
+  const whole = Math.min(duration, STATUS_MAX_SECONDS);
+  const preset = clipPreset(quality, source?.width ?? 9, source?.height ?? 16);
+  const weight = parts.reduce((sum, p) => sum + partBytes(preset, p.end - p.start, whole), 0);
+  const about = `about ${Math.max(1, Math.round(weight / 1_000_000))} MB`;
+  /** The fewest bits per second any part gets with this length. */
+  const detail = (s: StatusPartSeconds) =>
+    Math.min(...splitParts(duration, s).map((p) => videoBitrate(preset, p.end - p.start, whole)));
   const long = duration > 0 && splitParts(duration, 30).length > 1;
   const small = source !== null && Math.min(source.width, source.height) < 1000;
   const iphone = typeof navigator !== "undefined" && /iPhone|iPad/.test(navigator.userAgent);
@@ -423,10 +433,16 @@ export default function StatusVideoMaker() {
                   value={quality}
                   onChange={setQuality}
                   options={[
-                    { value: "1080", label: "1080p" },
-                    { value: "720", label: "720p" },
+                    { value: "max", label: "Highest", note: "Large files" },
+                    { value: "1080", label: "1080p", note: "Suggested" },
+                    { value: "720", label: "720p", note: "Small files" },
                   ]}
                 />
+                {quality === "max" && (
+                  <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                    Has the most detail. Some phones make it smaller on Status. If yours does, choose 1080p.
+                  </p>
+                )}
                 {long && (
                   <Choice
                     legend="Length of each part"
@@ -436,12 +452,12 @@ export default function StatusVideoMaker() {
                     options={STATUS_PART_SECONDS.map((s, i) => ({
                       value: s,
                       label: `${s} seconds`,
-                      note: i === 0 ? "Suggested" : undefined,
+                      note: i === 0 ? "Suggested" : detail(s) > detail(STATUS_PART_SECONDS[0]) * 1.2 ? "More detail" : undefined,
                     }))}
                   />
                 )}
                 <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                  {total === 1 ? `Makes one clip, ${clock(parts[0].end)} long.` : `Makes ${total} parts.`}
+                  {total === 1 ? `Makes one clip, ${clock(parts[0].end)} long, ${about}.` : `Makes ${total} parts, ${about} together.`}
                   {duration > STATUS_MAX_SECONDS + 1 && ` Only the first ${STATUS_MAX_SECONDS / 60} minutes are used.`}
                 </p>
                 {small && (

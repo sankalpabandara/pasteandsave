@@ -1,6 +1,6 @@
 // Looks inside an uploaded Status clip before our WhatsApp number sends it to
 // anyone. The page makes these files itself, so only what it can make is let
-// through: one ordinary H.264 MP4 in one of its two sizes, no longer than a
+// through: one ordinary H.264 MP4 in one of its own sizes, no longer than a
 // part. Reading the MP4's own index is enough for that; nothing is decoded.
 //
 // None of the app's own imports, so the tests can load it directly; the rules

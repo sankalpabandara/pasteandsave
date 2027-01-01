@@ -82,6 +82,7 @@ async function saveVideo(dir, parts, caption = "") {
 test("only clips this site makes are let through", async () => {
   assert.deepEqual(await check(mp4()), { width: 1152, height: 1920, seconds: 30 });
   assert.deepEqual(await check(mp4({ width: 720, height: 1280, seconds: 62 })), { width: 720, height: 1280, seconds: 62 });
+  assert.deepEqual(await check(mp4({ width: 1080 })), { width: 1080, height: 1920, seconds: 30 });
   assert.equal(await checkClip(path.join(temp(), "missing.mp4"), STATUS_CLIP_RULES), null);
   // The index after the pictures, and a picture box that states its size the long way.
   const [ftyp, moov, mdat] = [mp4().subarray(0, 16), mp4().subarray(16, -15), mp4().subarray(-15)];
@@ -316,7 +317,10 @@ test("the bot sends clips privately, never to the group, and stickers as before"
   say("1@g.us", sticker.code);
   assert.ok((await next()).clip, "a second clip comes without the steps again");
   assert.deepEqual(await next(), { chat: "1@g.us", sticker: true });
-  assert.deepEqual(fs.readdirSync(path.join(store, "claimed")), []);
+  // The bot tidies up a moment after it has sent.
+  const claimed = () => fs.readdirSync(path.join(store, "claimed"));
+  for (let i = 0; i < 200 && claimed().length; i++) await new Promise((r) => setTimeout(r, 25));
+  assert.deepEqual(claimed(), []);
 
   // Our own test code: the bot says what became of its clips on that person's Status, and only theirs.
   const tests = path.join(store, "codes", "00000000bb");

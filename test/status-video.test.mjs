@@ -7,16 +7,18 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import {
-  STATUS_AUDIO_KBPS,
   STATUS_CAPTION_MAX,
   STATUS_CLIP_RULES,
   STATUS_MAX_BYTES,
   STATUS_MAX_PARTS,
   STATUS_MAX_SECONDS,
   STATUS_PART_SECONDS,
+  STATUS_MAX_TOTAL_BYTES,
   STATUS_PRESETS,
   cleanCaption,
+  clipPreset,
   clipRate,
+  partBytes,
   placePicture,
   splitParts,
   squarePixelSps,
@@ -57,23 +59,43 @@ test("a minute and a half makes three half minutes, even when it runs a little o
   assert.equal(STATUS_PART_SECONDS[0], 60, "the suggested length comes first");
 });
 
-test("every part fits under the size limit with its sound", () => {
+test("every part fits under the size limit with its sound, and all of them in a phone's memory", () => {
   for (const preset of Object.values(STATUS_PRESETS)) {
-    for (const seconds of [1, 15, 32, 62]) {
-      const bits = (videoBitrate(preset, seconds) + STATUS_AUDIO_KBPS * 1000) * seconds;
-      assert.ok(bits / 8 < STATUS_MAX_BYTES * 0.95);
-      assert.ok(videoBitrate(preset, seconds) <= preset.maxKbps * 1000);
-      if (seconds <= 60) assert.equal(videoBitrate(preset, seconds), preset.maxKbps * 1000, "a minute gets full quality");
+    for (const whole of [1, 15, 32, 62, 90, 120, 200, 300]) {
+      for (const length of STATUS_PART_SECONDS) {
+        const sizes = splitParts(whole, length).map((p) => partBytes(preset, p.end - p.start, whole));
+        assert.ok(Math.max(...sizes) < STATUS_MAX_BYTES * 0.95, `${whole} s`);
+        assert.ok(sizes.reduce((a, b) => a + b) < STATUS_MAX_TOTAL_BYTES * 0.95, `${whole} s`);
+      }
     }
   }
 });
 
+test("a part gets as much data as its quality asks for, as long as there is room", () => {
+  const { max, 1080: hd, 720: sd } = STATUS_PRESETS;
+  const mbps = (preset, seconds, whole = seconds) => videoBitrate(preset, seconds, whole) / 1e6;
+  assert.equal(mbps(max, 25), 14);
+  assert.ok(mbps(max, 30, 90) > 12);
+  assert.equal(mbps(hd, 30, 90), 9);
+  assert.equal(mbps(sd, 60, 300), 3);
+  // A whole minute, and the longest video, still get more than the 6 Mbps that
+  // came through on other people's phones.
+  for (const preset of [max, hd]) for (const seconds of [30, 60]) assert.ok(mbps(preset, seconds, 300) > 6);
+});
+
+test("Highest leaves no strips beside an upright video, and a wide one keeps the wider clip", () => {
+  const { width, height } = clipPreset("max", 1080, 1920);
+  assert.deepEqual(placePicture({ width, height }, 1080, 1920), { left: 0, top: 0, width: 1080, height: 1920 });
+  for (const [w, h] of [[2160, 3840], [720, 1280], [1080, 2340], [1080, 1080], [1080, 1350]]) assert.equal(clipPreset("max", w, h).width, 1080, `${w}x${h}`);
+  for (const [w, h] of [[1920, 1080], [3840, 2160], [2160, 2160], [1100, 1920]]) assert.equal(clipPreset("max", w, h).width, 1152, `${w}x${h}`);
+  for (const quality of ["1080", "720"]) assert.equal(clipPreset(quality, 1920, 1080), STATUS_PRESETS[quality]);
+});
+
 test("the whole picture is kept in its own shape, and an ordinary upright one pixel for pixel", () => {
-  const hd = STATUS_PRESETS["1080"];
-  const sd = STATUS_PRESETS["720"];
+  const { max, 1080: hd, 720: sd } = STATUS_PRESETS;
   assert.deepEqual(placePicture(hd, 1080, 1920), { left: 36, top: 0, width: 1080, height: 1920 });
   assert.deepEqual(placePicture(sd, 1080, 1920), { left: 0, top: 0, width: 720, height: 1280 });
-  for (const preset of [hd, sd]) {
+  for (const preset of [max, hd, sd]) {
     for (const [w, h] of [[1080, 1920], [2160, 3840], [1920, 1080], [3840, 2160], [1080, 1080], [1080, 2340], [478, 850], [853, 480], [64, 48]]) {
       const p = placePicture(preset, w, h);
       for (const n of Object.values(p)) assert.equal(n % 2, 0, "even, as H.264 needs");
@@ -196,14 +218,10 @@ test("the page's words follow the site's writing rules and promise nothing Whats
 
 test("the numbers in the guide are the ones in the code", () => {
   const text = JSON.stringify(guide);
-  const hd = STATUS_PRESETS["1080"];
-  const sd = STATUS_PRESETS["720"];
-  for (const preset of [hd, sd]) {
-    const minute = Math.round(((preset.maxKbps + STATUS_AUDIO_KBPS) * 60) / 8 / 1000);
-    assert.match(text, new RegExp(`about (${minute}|${minute + 1}) MB`));
+  for (const preset of Object.values(STATUS_PRESETS)) {
+    assert.ok(text.includes(`${Math.round(partBytes(preset, 30, 30) / 1e6)} MB`), `half a minute at ${preset.maxKbps}`);
+    assert.ok(text.includes(`${preset.width} by ${preset.height}`));
   }
-  assert.ok(text.includes(`${hd.width} by ${hd.height}`));
-  assert.ok(text.includes(`${sd.width} by ${sd.height}`));
   assert.ok(text.includes(`under ${STATUS_MAX_BYTES / 1e6} MB`));
   assert.ok(text.includes(`first ${STATUS_MAX_SECONDS / 60} minutes`));
   const { title, description } = guide.STATUS_VIDEO_META;

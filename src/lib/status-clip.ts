@@ -2,20 +2,31 @@
 // parts, how many bits each part may spend, and the square pixel tag. Kept free
 // of imports so the tests can load it directly.
 //
-// Two projects tested on real phones what WhatsApp leaves alone when a clip it
-// already has is forwarded to Status, both in December 2026:
-//   StatusDrop (github.com/Shamanthnp1/WAstatus)  1152x1920 with the square
-//     pixel tag came through on a phone that compressed 1080x1920 again.
-//   StatusClear (github.com/Conqueror102/StatusClear)  a 6.3 Mbps clip came
-//     through byte for byte the same. Its parts weigh up to 60 MB.
-// Hence this size, this tag and 6 Mbps. None of it is promised by WhatsApp.
+// What WhatsApp leaves alone when a clip it already has is forwarded to Status,
+// as seen on real phones:
+//   StatusDrop (github.com/Shamanthnp1/WAstatus), December 2026: 1152x1920 with
+//     the square pixel tag came through on a phone that made 1080x1920 smaller.
+//   StatusClear (github.com/Conqueror102/StatusClear), December 2026: 1080x1920
+//     at 6.3 Mbps came through byte for byte. Its parts weigh up to 60 MB.
+//   Our own test, 1 January 2027: on one phone all five clips came through byte
+//     for byte, 1152 wide at 6, 9 and 13 Mbps and 1080 wide at 6 and 13.5. The
+//     heaviest had 37 MB.
+// Hence 1152 wide as the suggested size, and 1080 wide only for visitors who
+// ask for the most. None of it is promised by WhatsApp.
 
-export type StatusQuality = "1080" | "720";
+/** max is called Highest on the page. */
+export type StatusQuality = "max" | "1080" | "720";
 /** codecs: H.264 profiles in order of quality, for devices that lack the best. */
 export type StatusPreset = { width: number; height: number; maxKbps: number; codecs: string[] };
 
+const HD_CODECS = ["avc1.64002a", "avc1.4d002a", "avc1.42e02a"];
+// Measured on a drone film, a camera clip and a film with fast cuts: at 9 Mbps
+// every picture checked got 99.9 of 100 or more on a phone screen (VMAF's phone
+// model), at 6 Mbps the worst got 96. At 14 Mbps the strict score for a large
+// screen is 97 to 99.
 export const STATUS_PRESETS: Record<StatusQuality, StatusPreset> = {
-  "1080": { width: 1152, height: 1920, maxKbps: 6000, codecs: ["avc1.64002a", "avc1.4d002a", "avc1.42e02a"] },
+  max: { width: 1080, height: 1920, maxKbps: 14000, codecs: HD_CODECS },
+  "1080": { width: 1152, height: 1920, maxKbps: 9000, codecs: HD_CODECS },
   "720": { width: 720, height: 1280, maxKbps: 3000, codecs: ["avc1.64001f", "avc1.4d001f", "avc1.42e01f"] },
 };
 /** The suggested length first. */
@@ -23,9 +34,9 @@ export const STATUS_PART_SECONDS = [60, 30] as const;
 export type StatusPartSeconds = (typeof STATUS_PART_SECONDS)[number];
 export const STATUS_FPS = 30;
 export const STATUS_AUDIO_KBPS = 128;
-/** A 60 second part at full quality, and a little over. */
 export const STATUS_MAX_BYTES = 50 * 1000 * 1000;
-/** Ten half minute parts. More would fill the memory of a small phone. */
+/** All parts of one video together. More would fill the memory of a small phone. */
+export const STATUS_MAX_TOTAL_BYTES = 250 * 1000 * 1000;
 export const STATUS_MAX_SECONDS = 300;
 export const STATUS_MAX_PARTS = STATUS_MAX_SECONDS / Math.min(...STATUS_PART_SECONDS);
 /** How much longer than asked a part may be, so that no tiny one is left over. */
@@ -75,6 +86,18 @@ export function placePicture(preset: { width: number; height: number }, width: n
 }
 
 /**
+ * The preset for a video of this shape. Highest is as wide as an upright phone
+ * video, so no strips are left beside it. A picture that comes out wider than
+ * that gets the wider clip, which shows more of its detail.
+ */
+export function clipPreset(quality: StatusQuality, width: number, height: number): StatusPreset {
+  const preset = STATUS_PRESETS[quality];
+  const wide = STATUS_PRESETS["1080"];
+  const wider = quality === "max" && placePicture(wide, width, height).width > preset.width;
+  return wider ? { ...preset, width: wide.width } : preset;
+}
+
+/**
  * The clip's pictures a second. Up to 30 the video's own speed is kept, since
  * making 24 or 25 into 30 repeats pictures and looks jerky. Faster ones drop
  * evenly to 30, or to 25 where the video counts in fifties.
@@ -105,10 +128,19 @@ export function splitParts(duration: number, partSeconds: StatusPartSeconds): St
   return Array.from({ length: count }, (_, i) => ({ start: at(i), end: at(i + 1) }));
 }
 
-/** The video bits per second for a part: full quality, or what the size limit allows. */
-export function videoBitrate(preset: StatusPreset, seconds: number): number {
-  const room = (STATUS_MAX_BYTES * 8 * 0.94) / seconds / 1000 - STATUS_AUDIO_KBPS;
+/**
+ * The video bits per second for a part: full quality, or what the size limits
+ * allow. whole is the length of all parts together.
+ */
+export function videoBitrate(preset: StatusPreset, seconds: number, whole: number): number {
+  const bytes = Math.min(STATUS_MAX_BYTES / seconds, STATUS_MAX_TOTAL_BYTES / whole);
+  const room = (bytes * 8 * 0.94) / 1000 - STATUS_AUDIO_KBPS;
   return Math.round(Math.max(300, Math.min(preset.maxKbps, room))) * 1000;
+}
+
+/** About how heavy a part will be, with its sound. */
+export function partBytes(preset: StatusPreset, seconds: number, whole: number): number {
+  return ((videoBitrate(preset, seconds, whole) + STATUS_AUDIO_KBPS * 1000) * seconds) / 8;
 }
 
 // ---------------------------------------------------------------------------
