@@ -22,6 +22,7 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createHash, randomBytes } from "node:crypto";
+import { pipeline } from "node:stream/promises";
 
 /** What a visitor sends in the group. The bot looks for exactly this. */
 export const STICKER_CODE_PREFIX = "PASTEANDSAVE=";
@@ -135,9 +136,9 @@ async function giveCode(folder: string, code: string, about: Record<string, unkn
 
 // ---- Status videos ---------------------------------------------------------
 //
-// A Status video arrives in its parts, one request each, so a phone that loses
-// its connection sends one part again and not all of them. When every part is
-// here they get one code together.
+// A Status video arrives in many small pieces, several at once, so a phone that
+// loses its connection sends one piece again and not all of them. When every
+// part is complete they get one code together.
 
 /** Past this little free space no more are taken: they must never fill the disk. */
 const KEEP_FREE_BYTES = 15_000_000_000;
@@ -155,7 +156,7 @@ export function clipUploadFolder(id: string, parts: number, dir = stickerStoreDi
   return /^[0-9a-f]{32}$/.test(id) ? path.join(dir, "uploads", `${id}-${parts}`) : null;
 }
 
-/** Makes that folder. False when it is there already: the same part sent again. */
+/** Makes that folder. False when it is there already: the same request sent again. */
 export async function startClipUpload(folder: string): Promise<boolean> {
   await fsp.mkdir(path.dirname(folder), { recursive: true });
   try {
@@ -165,6 +166,41 @@ export async function startClipUpload(folder: string): Promise<boolean> {
     if ((err as NodeJS.ErrnoException).code === "EEXIST") return false;
     throw err;
   }
+}
+
+/**
+ * Writes a piece where it belongs in its part's file, from the byte at on.
+ * Pieces come in any order, several at once, and some of them twice. False when
+ * the upload is not there any more.
+ */
+export async function storeClipPiece(
+  folder: string,
+  part: number,
+  at: number,
+  piece: AsyncIterable<Uint8Array>,
+  maxBytes: number,
+): Promise<boolean> {
+  // Made by whichever piece comes first, and never emptied by a later one.
+  const flags = fs.constants.O_CREAT | fs.constants.O_WRONLY;
+  const file = await fsp.open(path.join(folder, `${part}.mp4`), flags).catch((err: NodeJS.ErrnoException) => {
+    if (err.code === "ENOENT") return null;
+    throw err;
+  });
+  if (!file) return false;
+  let end = at;
+  await pipeline(
+    piece,
+    // Counted as it comes: a request need not say how long it is.
+    async function* (chunks: AsyncIterable<Uint8Array>) {
+      for await (const chunk of chunks) {
+        end += chunk.length;
+        if (end > maxBytes) throw new RangeError("the part is too heavy");
+        yield chunk;
+      }
+    },
+    file.createWriteStream({ start: at }),
+  );
+  return true;
 }
 
 // Made from the id, so a page that missed our answer can ask again and is given

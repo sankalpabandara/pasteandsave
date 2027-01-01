@@ -21,18 +21,21 @@ import {
 } from "mediabunny";
 import {
   STATUS_AUDIO_KBPS,
+  STATUS_FPS,
   STATUS_MAX_BYTES,
   STATUS_MAX_SECONDS,
+  STATUS_PRESETS,
   clipPreset,
   clipRate,
   placePicture,
   tagSquarePixels,
   videoBitrate,
+  type PicturePlace,
   type StatusPart,
   type StatusPreset,
   type StatusQuality,
 } from "@/lib/status-clip";
-import { FrameMaker } from "@/lib/status-frames";
+import { FrameMaker, canCopy } from "@/lib/status-frames";
 
 // Whole frames cost the most bits. Fewer of them leaves more for detail.
 const KEY_FRAME_SECONDS = 5;
@@ -40,6 +43,14 @@ const KEY_FRAME_SECONDS = 5;
 // which is exactly the moment people see first. So it gets the first picture
 // this many times before the clip begins, and those frames are thrown away.
 const WARM_UP = 15;
+// Pictures in the making at once, and frames an encoder may have without giving
+// one back. More would not be faster, and a phone would run out of memory.
+const MAKING = 3;
+const ENCODING = 12;
+const AAC = { numberOfChannels: 2, sampleRate: 44_100, quality: new Quality({ bitrate: STATUS_AUDIO_KBPS * 1000 }) };
+
+/** How often the fast way of making pictures may still go wrong here before it is given up. */
+let chances = 2;
 
 /** A problem the visitor can be told about in plain words. */
 export class StatusError extends Error {}
@@ -57,6 +68,16 @@ export type StatusVideo = {
   rate: number;
   hasSound: boolean;
 };
+
+/**
+ * The first question about the encoder can take a browser seconds to answer. To
+ * be asked while the visitor is still looking for a video.
+ */
+export function warmUp() {
+  if (typeof VideoEncoder === "undefined") return;
+  void encoderConfig(STATUS_PRESETS["1080"], STATUS_PRESETS["1080"].maxKbps * 1000, STATUS_FPS);
+  void canEncodeAudio("aac", AAC).catch(() => {});
+}
 
 export async function openVideo(file: Blob): Promise<StatusVideo> {
   if (typeof VideoEncoder === "undefined" || typeof VideoDecoder === "undefined") throw new StatusError(NO_ENCODER);
@@ -84,7 +105,8 @@ export async function openVideo(file: Blob): Promise<StatusVideo> {
   }
 }
 
-export type StatusClip = { blob: Blob; seconds: number; silent: boolean };
+/** took is in seconds. Like way, it is for our log: how the pictures were made, and how they were decoded. */
+export type StatusClip = { blob: Blob; seconds: number; silent: boolean; took: number; way: string };
 
 type Job = {
   video: StatusVideo;
@@ -94,8 +116,10 @@ type Job = {
   sound: ConversionAudioOptions;
   onProgress: (share: number) => void;
   signal: AbortSignal;
+  /** See status-frames.ts. */
+  mayBeFast: boolean;
 };
-type Made = { file: Uint8Array; silent: boolean };
+type Made = { file: Uint8Array; silent: boolean; way: string };
 
 /** Makes one part. Throws an AbortError when the signal stops it. */
 export async function makeClip(
@@ -105,6 +129,7 @@ export async function makeClip(
   onProgress: (share: number) => void,
   signal: AbortSignal,
 ): Promise<StatusClip> {
+  const began = performance.now();
   const preset = clipPreset(quality, video.width, video.height);
   const seconds = part.end - part.start;
   let bitrate = videoBitrate(preset, seconds, Math.min(video.duration, STATUS_MAX_SECONDS));
@@ -114,24 +139,26 @@ export async function makeClip(
 
   // Some browsers can write video but not AAC sound. There the sound is kept
   // as it is, which works for anything a phone filmed.
-  const aac = { numberOfChannels: 2, sampleRate: 44_100, quality: new Quality({ bitrate: STATUS_AUDIO_KBPS * 1000 }) };
-  const sound: ConversionAudioOptions = (await canEncodeAudio("aac", aac))
-    ? { codec: "aac", ...aac, forceTranscode: true }
+  const sound: ConversionAudioOptions = (await canEncodeAudio("aac", AAC))
+    ? { codec: "aac", ...AAC, forceTranscode: true }
     : { codec: "aac" };
 
-  // The careful way first. Should a device refuse it, Mediabunny's own way
-  // still makes a good clip.
+  // The fastest way first. Should a device refuse it, the slower ones make the
+  // same clip, and at the very last Mediabunny's own way still makes a good one.
   let way = careful;
+  let mayBeFast = chances > 0;
   for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted();
     let made: Made;
     try {
-      made = await way({ video, part, preset, bitrate, sound, onProgress, signal });
+      made = await way({ video, part, preset, bitrate, sound, onProgress, signal, mayBeFast });
     } catch (err) {
       signal.throwIfAborted();
       console.warn("Status clip failed", err);
       if (way === careful) {
-        way = simple;
+        if (!mayBeFast) way = simple;
+        else chances--;
+        mayBeFast = false;
         attempt--;
         continue;
       }
@@ -148,7 +175,8 @@ export async function makeClip(
     // heavy is made once more with fewer bits.
     const file = tagSquarePixels(made.file);
     if (file.length <= STATUS_MAX_BYTES || attempt > 0) {
-      return { blob: new Blob([file], { type: "video/mp4" }), seconds, silent: made.silent };
+      const took = (performance.now() - began) / 1000;
+      return { blob: new Blob([file], { type: "video/mp4" }), seconds, silent: made.silent, took, way: made.way };
     }
     bitrate = Math.floor((bitrate * STATUS_MAX_BYTES * 0.9) / file.length);
   }
@@ -174,6 +202,48 @@ async function encoderConfig(preset: StatusPreset, bitrate: number, rate: number
     }
   }
   return null;
+}
+
+/** The decoder that proved quicker here, for each kind of video and size of its picture in the clip. */
+const quicker = new Map<string, HardwareAcceleration>();
+
+/**
+ * Finds out which decoder gets its pictures to the page sooner. In many
+ * computers the graphics chip decodes fast, but is slow to hand a picture over.
+ */
+async function quickerDecoder(track: InputVideoTrack, place: PicturePlace): Promise<HardwareAcceleration> {
+  const config = await track.getDecoderConfig();
+  const kind = [config?.codec, config?.codedWidth, config?.codedHeight, place.width, place.height].join();
+  const known = quicker.get(kind);
+  if (known || !config) return known ?? "no-preference";
+  const time = async (hardwareAcceleration: HardwareAcceleration) => {
+    if (!(await VideoDecoder.isConfigSupported({ ...config, hardwareAcceleration })).supported) return Infinity;
+    let begin = 0;
+    let count = 0;
+    let room: Uint8Array | undefined;
+    for await (const sample of new VideoSampleSink(track, { hardwareAcceleration }).samples()) {
+      try {
+        // Pictures that get a new size anyway never leave the chip.
+        if (!canCopy(sample, place)) return 0;
+        // How long it takes to get going says nothing about the speed.
+        if (count++ === 3) begin = performance.now();
+        await sample.copyTo((room ??= new Uint8Array(sample.allocationSize())));
+      } finally {
+        sample.close();
+      }
+      if (count === 15) break;
+    }
+    return performance.now() - begin;
+  };
+  let choice: HardwareAcceleration = "no-preference";
+  try {
+    const usual = await time("no-preference");
+    if (usual && (await time("prefer-software")) < usual) choice = "prefer-software";
+  } catch {
+    // Not every device lets a page look at the pictures.
+  }
+  quicker.set(kind, choice);
+  return choice;
 }
 
 /** Every picture is prepared by FrameMaker and handed to the encoder ready made. */
@@ -204,8 +274,9 @@ async function careful(job: Job): Promise<Made> {
   const audible = voice !== null && voice.isValid && voice.utilizedTracks.some((t) => t.isAudioTrack());
 
   await output.start();
+  let way: string;
   try {
-    await Promise.all([writePictures(job, track, config, pictures), audible ? voice.execute() : null]);
+    [way] = await Promise.all([writePictures(job, track, config, pictures), audible ? voice.execute() : null]);
     signal.throwIfAborted();
     await output.finalize();
   } catch (err) {
@@ -213,10 +284,15 @@ async function careful(job: Job): Promise<Made> {
     await output.cancel().catch(() => {});
     throw err;
   }
-  return { file: new Uint8Array(target.buffer!), silent: video.hasSound && !audible };
+  return { file: new Uint8Array(target.buffer!), silent: video.hasSound && !audible, way };
 }
 
-async function writePictures(job: Job, track: InputVideoTrack, config: VideoEncoderConfig, out: EncodedVideoPacketSource) {
+async function writePictures(
+  job: Job,
+  track: InputVideoTrack,
+  config: VideoEncoderConfig,
+  out: EncodedVideoPacketSource,
+): Promise<string> {
   const { part, preset, signal, video } = job;
   const { rate } = video;
   const step = 1_000_000 / rate;
@@ -227,9 +303,19 @@ async function writePictures(job: Job, track: InputVideoTrack, config: VideoEnco
   let header: EncodedVideoChunkMetadata | undefined;
   let written = 0;
   let writing: Promise<void> = Promise.resolve();
+  // Frames handed over and frames that came back, counting the warm up.
+  let handed = 0;
+  let back = 0;
+  let ahead = ENCODING;
+  let wake = () => {};
   const encoder = new VideoEncoder({
-    error: (err) => void (failure ??= err),
+    error: (err) => {
+      failure ??= err;
+      wake();
+    },
     output: (chunk, about) => {
+      back++;
+      wake();
       if (about?.decoderConfig) header = about;
       const at = Math.round(chunk.timestamp / step) - WARM_UP;
       if (at < 0) return;
@@ -238,62 +324,91 @@ async function writePictures(job: Job, track: InputVideoTrack, config: VideoEnco
       writing = writing.then(() => out.add(packet, first ? header : about)).catch((err) => void (failure ??= err));
     },
   });
-  const maker = new FrameMaker(preset.width, preset.height, placePicture(preset, video.width, video.height));
+  encoder.addEventListener("dequeue", () => wake());
 
-  // Frames handed over, counting the warm up, and pictures of the clip so far.
-  let handed = 0;
-  let done = 0;
-  async function hand(key: boolean) {
-    const frame = maker.frame(Math.round(handed * step), Math.round(step));
+  async function hand(picture: VideoFrame, key: boolean) {
+    const frame = new VideoFrame(picture, { timestamp: Math.round(handed * step), duration: Math.round(step) });
     encoder.encode(frame, { keyFrame: key });
     frame.close();
     handed++;
-    // Never far ahead of the encoder, or a phone runs out of memory.
-    for (let waits = 0; encoder.encodeQueueSize > 3 && !failure; waits++) {
-      if (waits > 30) throw new Error("The encoder stopped answering");
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, 1000);
-        encoder.addEventListener("dequeue", () => (clearTimeout(timer), resolve()), { once: true });
+    for (let silent = 0; !failure && (encoder.encodeQueueSize > 3 || handed - back > ahead); ) {
+      const heard = await new Promise<boolean>((resolve) => {
+        const timer = setTimeout(resolve, 1000, false);
+        wake = () => (clearTimeout(timer), resolve(true));
       });
+      silent = heard ? 0 : silent + 1;
+      if (silent > 30) throw new Error("The encoder stopped answering");
+      // Some encoders keep more frames to themselves before the first comes back.
+      if (!heard) ahead += MAKING;
     }
     if (failure) throw failure;
     signal.throwIfAborted();
   }
-  async function add() {
-    if (done === 0) for (let i = 0; i < WARM_UP; i++) await hand(i === 0);
-    await hand(done % keyEvery === 0);
+
+  // Pictures of the clip so far, and the last of them.
+  let done = 0;
+  let shown = null as VideoFrame | null;
+  let told = 0;
+  async function add(picture: VideoFrame) {
+    if (done === 0) for (let i = 0; i < WARM_UP; i++) await hand(picture, i === 0);
+    await hand(picture, done % keyEvery === 0);
     done++;
+    // Often enough to look alive. Every time would slow the page down.
+    const now = performance.now();
+    if (now - told < 100 && done < total) return;
+    told = now;
     job.onProgress(Math.min(1, done / total));
+  }
+
+  const place = placePicture(preset, video.width, video.height);
+  const maker = new FrameMaker(preset.width, preset.height, place, job.mayBeFast);
+  // Pictures in the making, and where in the clip they go.
+  const coming: { at: number; picture: Promise<VideoFrame> }[] = [];
+  async function addNext() {
+    const { at, picture } = coming[0];
+    const next = await picture;
+    coming.shift();
+    // A gap in the video holds the picture before it.
+    while (shown && done < at) await add(shown);
+    shown?.close();
+    shown = next;
+    await add(next);
   }
 
   try {
     encoder.configure(config);
+    const hardwareAcceleration = job.mayBeFast ? await quickerDecoder(track, place) : "no-preference";
     let origin: number | null = null;
-    for await (const sample of new VideoSampleSink(track).samples(part.start, part.end)) {
-      try {
-        // A picture mostly over before the part begins belongs to the one before.
-        const left = sample.timestamp + sample.duration - part.start;
-        if (origin === null && left < sample.duration / 2) continue;
-        origin ??= sample.timestamp;
-        const place = Math.floor((sample.timestamp - origin) * rate + 0.25);
-        if (place < done) continue;
-        if (place >= total) break;
-        // A gap in the video holds the picture before it.
-        while (done < place) await add();
-        await maker.draw(sample);
-        await add();
-      } finally {
+    let free = 0;
+    for await (const sample of new VideoSampleSink(track, { hardwareAcceleration }).samples(part.start, part.end)) {
+      // A picture mostly over before the part begins belongs to the one before.
+      const left = sample.timestamp + sample.duration - part.start;
+      if (origin !== null || left >= sample.duration / 2) origin ??= sample.timestamp;
+      const at = origin === null ? -1 : Math.floor((sample.timestamp - origin) * rate + 0.25);
+      if (at < free || at >= total) {
         sample.close();
+        if (at >= total) break;
+        continue;
       }
+      free = at + 1;
+      const picture = maker.make(sample);
+      picture.catch(() => {}); // addNext hears of it
+      coming.push({ at, picture });
+      if (coming.length >= (maker.isFast ? MAKING : 1)) await addNext();
     }
-    if (done === 0) throw new Error("The video has no pictures here");
-    while (done < total) await add();
+    while (coming.length) await addNext();
+    if (!shown) throw new Error("The video has no pictures here");
+    while (done < total) await add(shown);
     await encoder.flush();
     await writing;
     if (failure) throw failure;
+    maker.check();
+    return `${maker.way} ${hardwareAcceleration}`;
   } finally {
     if (encoder.state !== "closed") encoder.close();
     maker.close();
+    shown?.close();
+    for (const { picture } of coming) void picture.then((p) => p.close()).catch(() => {});
   }
 }
 
@@ -334,5 +449,5 @@ async function simple(job: Job): Promise<Made> {
   } finally {
     signal.removeEventListener("abort", stop);
   }
-  return { file: new Uint8Array(target.buffer!), silent };
+  return { file: new Uint8Array(target.buffer!), silent, way: "simple" };
 }

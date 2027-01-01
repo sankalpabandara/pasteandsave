@@ -5,36 +5,47 @@ import AdSlot from "@/components/ads/AdSlot";
 import { STATUS_VIDEO_HD_SETTING, STATUS_VIDEO_POST_STEPS, STATUS_VIDEO_WHATSAPP_STEPS } from "@/content/status-video-guide";
 import {
   STATUS_CAPTION_MAX,
+  STATUS_CONNECTIONS,
   STATUS_MAX_SECONDS,
   STATUS_PART_SECONDS,
   clipPreset,
+  cutPieces,
   partBytes,
   splitParts,
   videoBitrate,
   type StatusPartSeconds,
   type StatusQuality,
 } from "@/lib/status-clip";
-import type { StatusVideo } from "@/lib/status-encoder";
+import type { StatusClip, StatusVideo } from "@/lib/status-encoder";
 
 // The Status video tool: a video in, clips ready for WhatsApp Status out. All
 // of it happens in this browser. The finished clips go to the server only when
 // the visitor taps Get it on WhatsApp.
+//
+// Compressing starts as soon as a video is chosen, with the suggested settings,
+// and starts again when they are changed. By the time the visitor taps Compress
+// video, much of the wait is over.
 
-type Clip = { url: string; file: File; seconds: number };
+type Clip = Omit<StatusClip, "blob"> & { url: string; file: File };
 type Source = { duration: number; width: number; height: number };
+
+/** The clips for one choice of quality and length, made or in the making. */
+type Work = {
+  clips: Clip[];
+  /** The part in the making, counted from 1, and how much of it is done. */
+  part: number;
+  share: number;
+  /** When all was ready. */
+  doneAt: number | null;
+  /** What went wrong, in words for the visitor. */
+  problem: string | null;
+};
 
 /** All clips on their way to the visitor's WhatsApp. */
 type Delivery = { kind: "sending"; percent: number } | { kind: "ready"; chat: string } | { kind: "error"; message: string };
 
-/** What the server knows an upload by, and how many parts it has. */
-type Upload = { id: string; sent: number };
-
-type Stage =
-  | { kind: "empty" }
-  | { kind: "opening" }
-  | { kind: "ready" }
-  | { kind: "working"; part: number; share: number }
-  | { kind: "done" };
+/** What the server knows an upload by, whether it made room for it, and the pieces it has. */
+type Upload = { id: string; open: boolean; sent: Set<number> };
 
 const CARD = "glass glass-hairline rounded-2xl p-5 sm:p-6";
 const PRIMARY =
@@ -51,8 +62,10 @@ function clock(seconds: number): string {
 
 const size = (clips: Clip[]) => clips.reduce((sum, clip) => sum + clip.file.size, 0);
 
-/** Phones pause the page when the screen turns off. It is fine when a browser cannot keep it on. */
+/** It is fine when a browser cannot keep the screen on. */
 const stayAwake = async () => navigator.wakeLock?.request("screen").catch(() => null);
+
+const canShare = (file: File) => Boolean(navigator.canShare?.({ files: [file] }));
 
 class SendError extends Error {
   readonly status: number;
@@ -62,12 +75,27 @@ class SendError extends Error {
   }
 }
 
+/**
+ * A connection can die without a word, and one of six would hold up the whole
+ * video. After this long without a sign of life the piece is sent over another.
+ */
+const SILENCE_MS = 60_000;
+
 /** One request. fetch cannot report how much of an upload is done, so this is the older way. */
-function send(method: string, address: string, body: File | string, onSent: (bytes: number) => void, signal: AbortSignal) {
+function send(method: string, address: string, body: Blob | string, signal: AbortSignal, onSent?: (bytes: number) => void) {
   return new Promise<{ chat?: unknown }>((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open(method, address);
-    request.upload.onprogress = (e) => onSent(e.loaded);
+    let timer = 0;
+    const listen = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => request.abort(), SILENCE_MS);
+    };
+    request.upload.onprogress = (e) => {
+      listen();
+      onSent?.(e.loaded);
+    };
+    request.onloadend = () => window.clearTimeout(timer);
     request.onerror = request.onabort = () => reject(new SendError(0));
     request.onload = () => {
       let answer: { chat?: unknown; error?: unknown } = {};
@@ -80,6 +108,7 @@ function send(method: string, address: string, body: File | string, onSent: (byt
       else reject(new SendError(request.status, answer.error));
     };
     signal.addEventListener("abort", () => request.abort(), { once: true });
+    listen();
     request.send(body);
   });
 }
@@ -87,35 +116,56 @@ function send(method: string, address: string, body: File | string, onSent: (byt
 /** Sends every clip and gives back the address of the chat with their one code typed in. */
 async function sendAll(
   clips: Clip[],
-  caption: string,
+  /** What goes along once they are there. */
+  about: () => { caption: string; made: string },
   upload: Upload,
-  onProgress: (percent: number) => void,
+  onProgress: (share: number) => void,
   signal: AbortSignal,
 ): Promise<string> {
   const address = `/api/sticker/clip?set=${upload.id}&parts=${clips.length}`;
+  // Ends with the signal, and when one piece cannot be sent at all.
+  const stop = new AbortController();
+  signal.addEventListener("abort", () => stop.abort(), { signal: stop.signal });
+
   // Phones drop their connection for a moment all the time.
-  async function steadily(method: string, to: string, body: File | string, onSent: (bytes: number) => void) {
-    for (let tries = 1; ; tries++) {
+  async function steadily(method: string, to: string, body: Blob | string, onSent?: (bytes: number) => void) {
+    for (let wait = 1000; ; wait *= 2) {
+      signal.throwIfAborted();
+      stop.signal.throwIfAborted();
       try {
-        return await send(method, to, body, onSent, signal);
+        return await send(method, to, body, stop.signal, onSent);
       } catch (err) {
         const { status } = err as SendError;
-        if (tries === 3 || (status > 0 && status < 500)) throw err;
-        await new Promise((resolve) => setTimeout(resolve, 2000 * tries));
-        // Another video may have been chosen in the meantime.
-        signal.throwIfAborted();
+        if (wait > 8000 || (status > 0 && status < 500)) throw err;
+        await new Promise((resolve) => setTimeout(resolve, wait));
       }
     }
   }
-  for (; upload.sent < clips.length; upload.sent++) {
-    const before = size(clips.slice(0, upload.sent));
-    await steadily("PUT", `${address}&part=${upload.sent + 1}`, clips[upload.sent].file, (bytes) =>
-      onProgress(Math.min(99, Math.round(((before + bytes) / size(clips)) * 100))),
-    );
+
+  try {
+    if (!upload.open) await steadily("PUT", address, "");
+    upload.open = true;
+    const pieces = cutPieces(clips.map((clip) => clip.file.size));
+    const sent = pieces.map(({ start, end }, i) => (upload.sent.has(i) ? end - start : 0));
+    const waiting = [...pieces.keys()].filter((i) => !upload.sent.has(i));
+    const connection = async () => {
+      for (let i = waiting.shift(); i !== undefined; i = waiting.shift()) {
+        const { part, start, end } = pieces[i];
+        await steadily("PUT", `${address}&part=${part}&at=${start}`, clips[part - 1].file.slice(start, end), (bytes) => {
+          sent[i!] = bytes;
+          onProgress(sent.reduce((a, b) => a + b) / size(clips));
+        });
+        upload.sent.add(i);
+        sent[i] = end - start;
+      }
+    };
+    await Promise.all(Array.from({ length: STATUS_CONNECTIONS }, connection));
+    const { chat } = await steadily("POST", address, JSON.stringify(about()));
+    if (typeof chat !== "string" || !chat.startsWith("https://wa.me/")) throw new SendError(0);
+    return chat;
+  } finally {
+    stop.abort();
   }
-  const { chat } = await steadily("POST", address, JSON.stringify({ caption }), () => {});
-  if (typeof chat !== "string" || !chat.startsWith("https://wa.me/")) throw new SendError(0);
-  return chat;
 }
 
 function Choice<T extends string | number>({
@@ -157,60 +207,72 @@ function Choice<T extends string | number>({
 }
 
 export default function StatusVideoMaker() {
-  const [stage, setStage] = useState<Stage>({ kind: "empty" });
+  const [stage, setStage] = useState<"empty" | "opening" | "open">("empty");
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [source, setSource] = useState<Source | null>(null);
   const [quality, setQuality] = useState<StatusQuality>("1080");
   const [length, setLength] = useState<StatusPartSeconds>(STATUS_PART_SECONDS[0]);
-  const [clips, setClips] = useState<Clip[]>([]);
-  const [silent, setSilent] = useState(false);
-  const [canShare, setCanShare] = useState(false);
+  const [work, setWork] = useState<Work | null>(null);
+  // When the visitor asked for the clips. Until then they see only the choices.
+  const [askedAt, setAskedAt] = useState<number | null>(null);
   const [onWhatsApp, setOnWhatsApp] = useState(false);
   const [caption, setCaption] = useState("");
   const [delivery, setDelivery] = useState<Delivery | null>(null);
 
   const videoRef = useRef<StatusVideo | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
+  const previewRef = useRef<string | null>(null);
+  // The work under way, and the addresses of its clips.
+  const workRef = useRef<{ controller: AbortController; urls: string[] } | null>(null);
+  // Settles when older work has wound down. Two at once are too much for a phone.
+  const quietRef = useRef<Promise<void>>(Promise.resolve());
   const sendingRef = useRef<AbortController | null>(null);
-  // Kept after a failure, so the next try goes on with the part that failed.
+  // Kept after a failure, so the next try goes on with what is missing.
   const uploadRef = useRef<Upload | null>(null);
   // Counts the chosen files, so a slow one cannot replace a newer choice.
   const turnRef = useRef(0);
-  const urlsRef = useRef<string[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  function link(blob: Blob): string {
-    const url = URL.createObjectURL(blob);
-    urlsRef.current.push(url);
-    return url;
-  }
+  const view =
+    stage !== "open" ? stage : askedAt === null || !work || work.problem ? "ready" : work.doneAt === null ? "working" : "done";
+  const asked = view === "working" || view === "done";
+  const clips = (asked && work?.clips) || [];
 
+  /** Takes back the clips and anything being sent. */
   function stopSending() {
     sendingRef.current?.abort();
     sendingRef.current = null;
     uploadRef.current = null;
+    setDelivery(null);
   }
 
-  /** Stops any work and lets go of every file held in memory. */
+  /** Stops making clips and forgets those made so far. */
+  function dropWork() {
+    workRef.current?.controller.abort();
+    workRef.current?.urls.forEach((url) => URL.revokeObjectURL(url));
+    workRef.current = null;
+    setWork(null);
+  }
+
+  /** Stops everything and lets go of every file held in memory. */
   function release() {
     turnRef.current++;
-    abortRef.current?.abort();
-    abortRef.current = null;
     stopSending();
+    dropWork();
     videoRef.current?.input.dispose();
     videoRef.current = null;
-    urlsRef.current.forEach((u) => URL.revokeObjectURL(u));
-    urlsRef.current = [];
+    if (previewRef.current) URL.revokeObjectURL(previewRef.current);
+    previewRef.current = null;
   }
 
   useEffect(() => release, []);
 
-  // The button is offered only while our WhatsApp number is online. Asked again
-  // each time clips are made: the page can stay open for hours.
-  const making = stage.kind === "working" || stage.kind === "done";
+  // The button is offered only while our WhatsApp number is online. Asked when a
+  // video is opened and again when its clips are wanted: the page can stay open
+  // for hours.
+  const question = stage === "open" ? (asked ? 2 : 1) : 0;
   useEffect(() => {
-    if (!making) return;
+    if (!question) return;
     let gone = false;
     fetch("/api/sticker/status", { cache: "no-store" })
       .then((r) => r.json())
@@ -221,60 +283,81 @@ export default function StatusVideoMaker() {
     return () => {
       gone = true;
     };
-  }, [making]);
+  }, [question]);
+
+  // Leaving in the middle throws the work away, so the browser asks first. And a
+  // phone pauses the page when its screen turns off, so the screen stays on.
+  const working = view === "working";
+  const busy = working || delivery?.kind === "sending";
+  useEffect(() => {
+    if (!busy) return;
+    const lock = stayAwake();
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => {
+      window.removeEventListener("beforeunload", ask);
+      void lock.then((l) => l?.release()).catch(() => {});
+    };
+  }, [busy]);
 
   async function deliver() {
+    if (!work || !source) return;
     const controller = (sendingRef.current = new AbortController());
     // An answer that comes after a new video was chosen is not about that one.
     const set = (next: Delivery) => void (controller.signal.aborted || setDelivery(next));
     set({ kind: "sending", percent: 0 });
-    const lock = await stayAwake();
+    const began = performance.now();
+    const about = () => ({
+      caption,
+      made: [
+        `${source.width}x${source.height} in ${quality}`,
+        `${Math.round(clips.reduce((sum, clip) => sum + clip.seconds, 0))} s in ${clips.length}`,
+        megabytes(size(clips)),
+        `made in ${clips.reduce((sum, clip) => sum + clip.took, 0).toFixed(1)} s`,
+        `by ${clips[0].way}`,
+        `waited ${Math.max(0, ((work.doneAt ?? 0) - (askedAt ?? 0)) / 1000).toFixed(1)} s`,
+        `sent in ${((performance.now() - began) / 1000).toFixed(1)} s`,
+      ].join(", "),
+    });
     const attempt = () => {
-      const upload = (uploadRef.current ??= { id: crypto.randomUUID().replaceAll("-", ""), sent: 0 });
-      return sendAll(clips, caption, upload, (percent) => set({ kind: "sending", percent }), controller.signal);
+      const upload = (uploadRef.current ??= { id: crypto.randomUUID().replaceAll("-", ""), open: false, sent: new Set() });
+      let percent = 0;
+      const onProgress = (share: number) => {
+        const now = Math.min(99, Math.floor(share * 100));
+        // A piece that has to be sent again does not turn the number back.
+        if (now > percent) set({ kind: "sending", percent: (percent = now) });
+      };
+      return sendAll(clips, about, upload, onProgress, controller.signal);
     };
     try {
       const chat = await attempt().catch((err: SendError) => {
         if (err.status !== 410) throw err;
-        // Our server has deleted the parts sent before, so start from the first.
+        // Our server has deleted what was sent before, so start from the beginning.
         uploadRef.current = null;
         return attempt();
       });
       set({ kind: "ready", chat });
     } catch (err) {
       set({ kind: "error", message: (err as Error).message });
-    } finally {
-      void lock?.release().catch(() => {});
     }
   }
 
-  /** Forgets the clips and anything being sent, before new ones are made. */
-  function clear() {
-    stopSending();
-    setClips([]);
-    setSilent(false);
-    setDelivery(null);
+  /** Opens the phone's own picker. */
+  function pick() {
+    // Loaded and asked about the encoder by the time a video is chosen.
+    void import("@/lib/status-encoder").then(({ warmUp }) => warmUp()).catch(() => {});
+    inputRef.current?.click();
   }
-
-  // Leaving in the middle throws the work away, so the browser asks first.
-  const working = stage.kind === "working";
-  const busy = working || delivery?.kind === "sending";
-  useEffect(() => {
-    if (!busy) return;
-    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", ask);
-    return () => window.removeEventListener("beforeunload", ask);
-  }, [busy]);
 
   async function choose(file: File | undefined) {
     if (!file) return;
     release();
     const turn = turnRef.current;
     setError(null);
-    clear();
+    setAskedAt(null);
     setCaption("");
     setPreview(null);
-    setStage({ kind: "opening" });
+    setStage("opening");
     try {
       const { openVideo } = await import("@/lib/status-encoder");
       const video = await openVideo(file);
@@ -284,12 +367,13 @@ export default function StatusVideoMaker() {
       }
       videoRef.current = video;
       setSource({ duration: video.duration, width: video.width, height: video.height });
-      setPreview(link(file));
-      setStage({ kind: "ready" });
+      setPreview((previewRef.current = URL.createObjectURL(file)));
+      setStage("open");
+      begin(quality, length);
     } catch (err) {
       if (turn !== turnRef.current) return;
       setError(await message(err));
-      setStage({ kind: "empty" });
+      setStage("empty");
     }
   }
 
@@ -299,51 +383,58 @@ export default function StatusVideoMaker() {
     return err instanceof encoder.StatusError ? err.message : "Something went wrong. Please try again.";
   }
 
-  async function compress() {
+  /** Starts on the clips for this choice, in place of any other. */
+  function begin(quality: StatusQuality, length: StatusPartSeconds) {
     const video = videoRef.current;
     if (!video) return;
+    dropWork();
     const controller = new AbortController();
-    abortRef.current = controller;
     const { signal } = controller;
+    const urls: string[] = [];
+    workRef.current = { controller, urls };
     const parts = splitParts(video.duration, length);
-    setError(null);
-    clear();
-    setStage({ kind: "working", part: 1, share: 0 });
-    const lock = await stayAwake();
-    try {
-      const { makeClip } = await import("@/lib/status-encoder");
-      for (const [i, part] of parts.entries()) {
-        const clip = await makeClip(
-          video,
-          part,
-          quality,
-          (share) => {
-            if (!signal.aborted) setStage({ kind: "working", part: i + 1, share });
-          },
-          signal,
-        );
-        if (signal.aborted) return;
-        const name = parts.length > 1 ? `status part ${i + 1}.mp4` : "status.mp4";
-        const file = new File([clip.blob], name, { type: "video/mp4" });
-        setCanShare(Boolean(navigator.canShare?.({ files: [file] })));
-        setClips((old) => [...old, { url: link(file), file, seconds: clip.seconds }]);
-        if (clip.silent) setSilent(true);
-        if (i + 1 < parts.length) setStage({ kind: "working", part: i + 2, share: 0 });
+    let now: Work = { clips: [], part: 1, share: 0, doneAt: null, problem: null };
+    const update = (next: Partial<Work>) => {
+      now = { ...now, ...next };
+      if (!signal.aborted) setWork(now);
+    };
+    update({});
+    const quiet = quietRef.current;
+    quietRef.current = (async () => {
+      await Promise.race([quiet, new Promise((resolve) => setTimeout(resolve, 3000))]);
+      try {
+        const { makeClip } = await import("@/lib/status-encoder");
+        for (const [i, part] of parts.entries()) {
+          update({ part: i + 1, share: 0 });
+          const { blob, ...clip } = await makeClip(video, part, quality, (share) => update({ share }), signal);
+          signal.throwIfAborted();
+          const file = new File([blob], parts.length > 1 ? `status part ${i + 1}.mp4` : "status.mp4", { type: "video/mp4" });
+          const url = URL.createObjectURL(file);
+          urls.push(url);
+          update({ clips: [...now.clips, { ...clip, url, file }] });
+        }
+        update({ doneAt: performance.now() });
+      } catch (err) {
+        if (!signal.aborted) update({ problem: await message(err) });
       }
-      setStage({ kind: "done" });
-    } catch (err) {
-      if (signal.aborted) return;
-      setError(await message(err));
-      setStage({ kind: "ready" });
-    } finally {
-      void lock?.release().catch(() => {});
-    }
+    })();
   }
 
-  function cancel() {
-    abortRef.current?.abort();
-    setClips([]);
-    setStage({ kind: "ready" });
+  function compress() {
+    setError(null);
+    stopSending();
+    // Already under way since the video was chosen, unless it went wrong.
+    if (!work || work.problem) begin(quality, length);
+    setAskedAt(performance.now());
+  }
+
+  /** Another quality or length. */
+  function change(quality: StatusQuality, length: StatusPartSeconds) {
+    setQuality(quality);
+    setLength(length);
+    setError(null);
+    setAskedAt(null);
+    begin(quality, length);
   }
 
   async function share(file: File) {
@@ -360,6 +451,12 @@ export default function StatusVideoMaker() {
     void choose(e.dataTransfer.files[0]);
   }
 
+  /** The choices once more. The clips stay until another choice is made. */
+  function back() {
+    stopSending();
+    setAskedAt(null);
+  }
+
   const duration = source?.duration ?? 0;
   const parts = duration ? splitParts(duration, length) : [];
   const total = parts.length;
@@ -374,7 +471,8 @@ export default function StatusVideoMaker() {
   const long = duration > 0 && splitParts(duration, 30).length > 1;
   const small = source !== null && Math.min(source.width, source.height) < 1000;
   const iphone = typeof navigator !== "undefined" && /iPhone|iPad/.test(navigator.userAgent);
-  const overall = stage.kind === "working" ? Math.round(((stage.part - 1 + stage.share) / total) * 100) : 0;
+  const overall = work ? Math.round(((work.part - 1 + work.share) / total) * 100) : 0;
+  const problem = error ?? (askedAt === null ? null : (work?.problem ?? null));
 
   return (
     <div className="mx-auto max-w-2xl px-4">
@@ -391,22 +489,17 @@ export default function StatusVideoMaker() {
         }}
       />
 
-      <div className={CARD} onDragOver={(e) => e.preventDefault()} onDrop={stage.kind === "working" ? (e) => e.preventDefault() : drop}>
-        {error && (
+      <div className={CARD} onDragOver={(e) => e.preventDefault()} onDrop={working ? (e) => e.preventDefault() : drop}>
+        {problem && (
           <p role="alert" className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800 dark:bg-red-950/50 dark:text-red-200">
-            {error}
+            {problem}
           </p>
         )}
 
-        {(stage.kind === "empty" || stage.kind === "opening") && (
+        {(view === "empty" || view === "opening") && (
           <div className="text-center">
-            <button
-              type="button"
-              className={PRIMARY}
-              disabled={stage.kind === "opening"}
-              onClick={() => inputRef.current?.click()}
-            >
-              {stage.kind === "opening" ? "Opening your video" : "Choose a video"}
+            <button type="button" className={PRIMARY} disabled={view === "opening"} onClick={pick}>
+              {view === "opening" ? "Opening your video" : "Choose a video"}
             </button>
             <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
               Your video is compressed on this device. The first {STATUS_MAX_SECONDS / 60} minutes are used.
@@ -414,7 +507,7 @@ export default function StatusVideoMaker() {
           </div>
         )}
 
-        {(stage.kind === "ready" || stage.kind === "working") && preview && (
+        {(view === "ready" || working) && preview && (
           <div className="grid gap-5 sm:grid-cols-[11rem_1fr] sm:items-center">
             <video
               src={preview}
@@ -425,13 +518,13 @@ export default function StatusVideoMaker() {
               aria-label="Your video"
               className="mx-auto max-h-56 max-w-full rounded-xl bg-black sm:max-h-72"
             />
-            {stage.kind === "ready" ? (
+            {view === "ready" ? (
               <div className="grid gap-4">
                 <Choice
                   legend="Quality"
                   name="quality"
                   value={quality}
-                  onChange={setQuality}
+                  onChange={(q) => change(q, length)}
                   options={[
                     { value: "max", label: "Highest", note: "Large files" },
                     { value: "1080", label: "1080p", note: "Suggested" },
@@ -448,7 +541,7 @@ export default function StatusVideoMaker() {
                     legend="Length of each part"
                     name="length"
                     value={length}
-                    onChange={setLength}
+                    onChange={(s) => change(quality, s)}
                     options={STATUS_PART_SECONDS.map((s, i) => ({
                       value: s,
                       label: `${s} seconds`,
@@ -467,17 +560,17 @@ export default function StatusVideoMaker() {
                     {iphone && " If you filmed it larger, save it to Files first and choose it from there."}
                   </p>
                 )}
-                <button type="button" className={PRIMARY} onClick={() => void compress()}>
+                <button type="button" className={PRIMARY} onClick={compress}>
                   Compress video
                 </button>
-                <button type="button" className={SECONDARY} onClick={() => inputRef.current?.click()}>
+                <button type="button" className={SECONDARY} onClick={pick}>
                   Choose another video
                 </button>
               </div>
             ) : (
               <div>
                 <p className="font-semibold text-neutral-900 dark:text-white" aria-live="polite">
-                  {total === 1 ? "Compressing your video" : `Compressing part ${stage.part} of ${total}`}
+                  {total === 1 ? "Compressing your video" : `Compressing part ${work?.part} of ${total}`}
                 </p>
                 <div
                   role="progressbar"
@@ -492,7 +585,7 @@ export default function StatusVideoMaker() {
                 <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
                   <span className="tabular-nums">{overall}%</span> done. Keep this page open and the screen on.
                 </p>
-                <button type="button" className={`${SECONDARY} mt-4 w-full`} onClick={cancel}>
+                <button type="button" className={`${SECONDARY} mt-4 w-full`} onClick={dropWork}>
                   Cancel
                 </button>
               </div>
@@ -500,13 +593,13 @@ export default function StatusVideoMaker() {
           </div>
         )}
 
-        {stage.kind === "done" && (
+        {view === "done" && (
           <h2 className="text-lg font-bold text-neutral-900 dark:text-white">
             {clips.length === 1 ? "Your clip is ready" : `Your ${clips.length} parts are ready`}
           </h2>
         )}
 
-        {stage.kind === "done" && onWhatsApp && (
+        {view === "done" && onWhatsApp && (
           <div className="mt-4">
             <label htmlFor="caption" className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
               Caption, if you want one
@@ -535,10 +628,7 @@ export default function StatusVideoMaker() {
                 <button
                   type="button"
                   className={`${SECONDARY} mt-2 w-full`}
-                  onClick={() => {
-                    stopSending();
-                    setDelivery(null);
-                  }}
+                  onClick={stopSending}
                 >
                   Get a new code
                 </button>
@@ -572,7 +662,7 @@ export default function StatusVideoMaker() {
         )}
 
         {clips.length > 0 && (
-          <ul className={`divide-y divide-(--hairline) ${stage.kind === "done" ? "mt-2" : "mt-5"}`}>
+          <ul className={`divide-y divide-(--hairline) ${view === "done" ? "mt-2" : "mt-5"}`}>
             {clips.map((clip, i) => (
               <li key={clip.url} className="flex flex-wrap items-center gap-x-4 gap-y-3 py-3">
                 <video
@@ -595,7 +685,7 @@ export default function StatusVideoMaker() {
                 <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
                   {/* A shared clip is uploaded by the phone, and WhatsApp compresses it
                       again. So Share is only here while our number cannot send it. */}
-                  {canShare && !onWhatsApp && (
+                  {!onWhatsApp && canShare(clip.file) && (
                     <button
                       type="button"
                       className="flex min-h-11 items-center justify-center rounded-xl bg-violet-600 px-5 text-sm font-semibold text-white transition-colors hover:bg-violet-700"
@@ -613,13 +703,13 @@ export default function StatusVideoMaker() {
           </ul>
         )}
 
-        {silent && (
+        {clips.some((clip) => clip.silent) && (
           <p className="mt-2 text-sm text-neutral-700 dark:text-neutral-300">
             This browser could not keep the sound. Open the page in Chrome or Edge to keep it.
           </p>
         )}
 
-        {stage.kind === "done" && (
+        {view === "done" && (
           <>
             <div className="mt-3 border-t border-(--hairline) pt-4">
               <h3 className="font-semibold text-neutral-900 dark:text-white">Post it like this</h3>
@@ -640,18 +730,10 @@ export default function StatusVideoMaker() {
               )}
             </div>
             <div className="mt-4 grid gap-2 sm:grid-cols-2">
-              <button
-                type="button"
-                className={SECONDARY}
-                onClick={() => {
-                  stopSending();
-                  setDelivery(null);
-                  setStage({ kind: "ready" });
-                }}
-              >
+              <button type="button" className={SECONDARY} onClick={back}>
                 Change quality or length
               </button>
-              <button type="button" className={SECONDARY} onClick={() => inputRef.current?.click()}>
+              <button type="button" className={SECONDARY} onClick={pick}>
                 Choose another video
               </button>
             </div>
@@ -659,7 +741,8 @@ export default function StatusVideoMaker() {
         )}
       </div>
 
-      {working && <AdSlot slot="downloadWait" className="mt-4" />}
+      {/* Stays when the wait is over, which can be after a second. */}
+      {asked && <AdSlot slot="downloadWait" className="mt-4" />}
     </div>
   );
 }

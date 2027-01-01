@@ -10,8 +10,9 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { checkClip } from "../src/lib/clip-check.ts";
-import { STATUS_CLIP_RULES } from "../src/lib/status-clip.ts";
+import { STATUS_CLIP_RULES, STATUS_MAX_BYTES } from "../src/lib/status-clip.ts";
 import {
   CLIPS_PER_DAY,
   STICKERS_PER_DAY,
@@ -24,6 +25,7 @@ import {
   saveStickerCode,
   startClipUpload,
   stickerCodeMessage,
+  storeClipPiece,
   sweepStickerCodes,
   takeClipQuota,
   takeStickerQuota,
@@ -120,6 +122,26 @@ test("all parts of a video wait under one code, which is not a sticker's", async
   assert.equal(await codeKind(dir, "../../etc"), null);
   for (const id of ["", "../../../../etc/passwd", "F".repeat(32), "a".repeat(31)]) assert.equal(clipUploadFolder(id, 2, dir), null);
   assert.equal(await findClipCode("f".repeat(32), dir), null);
+});
+
+test("a part's pieces may come in any order, together, and twice", async () => {
+  const dir = temp();
+  const folder = clipUploadFolder("b".repeat(32), 2, dir);
+  const whole = mp4({ seconds: 12 });
+  const store = (part, from, to, most = STATUS_MAX_BYTES) =>
+    storeClipPiece(folder, part, from, Readable.from([whole.subarray(from, from + 5), whole.subarray(from + 5, to)]), most);
+  const on = (part) => fs.readFileSync(path.join(folder, `${part}.mp4`));
+  assert.equal(await store(1, 0, 100), false, "nothing is kept before there is room for it");
+  await startClipUpload(folder);
+  const cuts = [0, 100, 200, whole.length];
+  const answers = await Promise.all([2, 0, 1, 0].map((i) => store(1, cuts[i], cuts[i + 1])));
+  assert.deepEqual(answers, [true, true, true, true]);
+  assert.deepEqual(on(1), whole);
+  await store(2, 0, whole.length);
+  await store(2, 100, 200);
+  assert.deepEqual(on(2), whole, "a piece sent again leaves the rest alone");
+  await assert.rejects(store(1, 100, whole.length, 150), RangeError);
+  assert.deepEqual(await checkClip(path.join(folder, "2.mp4"), STATUS_CLIP_RULES), { width: 1152, height: 1920, seconds: 12 });
 });
 
 test("a video that never arrived in full is deleted after an hour", async () => {

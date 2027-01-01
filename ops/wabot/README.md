@@ -61,6 +61,10 @@ location = /api/sticker/clip {
 }
 ```
 
+Keep HTTP/2 off for the site. The page sends a clip over six connections at
+once, because one alone is slow over a long way, and with HTTP/2 a browser puts
+them all on one.
+
 It runs as a linked device of a **spare** WhatsApp number. This is an
 unofficial client, which WhatsApp's terms do not allow, and numbers used this
 way can be banned. Never link the main number.

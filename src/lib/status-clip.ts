@@ -143,6 +143,39 @@ export function partBytes(preset: StatusPreset, seconds: number, whole: number):
   return ((videoBitrate(preset, seconds, whole) + STATUS_AUDIO_KBPS * 1000) * seconds) / 8;
 }
 
+/**
+ * How many connections the page sends over. A browser opens no more to one
+ * address. Measured to our server with a quarter of a second there and back:
+ * six together carried four times as much as one.
+ */
+export const STATUS_CONNECTIONS = 6;
+const PIECE_BYTES = { least: 400_000, most: 2_000_000 };
+
+/** A stretch of one part's file. Parts count from 1. */
+export type StatusPiece = { part: number; start: number; end: number };
+
+/**
+ * Cuts finished parts, given by their sizes, into the pieces they are sent in.
+ * The pieces get smaller towards the end, so that no connection is left with a
+ * large one while the others have nothing more to do.
+ */
+export function cutPieces(sizes: number[]): StatusPiece[] {
+  let left = sizes.reduce((sum, size) => sum + size, 0);
+  const most = Math.max(PIECE_BYTES.most, left / 60);
+  const pieces: StatusPiece[] = [];
+  sizes.forEach((size, i) => {
+    for (let start = 0; start < size; ) {
+      const share = Math.ceil(Math.min(most, Math.max(PIECE_BYTES.least, left / (2 * STATUS_CONNECTIONS))));
+      // A crumb at the end of a part goes along with the piece before it.
+      const end = size - start < share + PIECE_BYTES.least / 2 ? size : start + share;
+      pieces.push({ part: i + 1, start, end });
+      left -= end - start;
+      start = end;
+    }
+  });
+  return pieces;
+}
+
 // ---------------------------------------------------------------------------
 // The square pixel tag
 

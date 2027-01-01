@@ -18,6 +18,7 @@ import {
   cleanCaption,
   clipPreset,
   clipRate,
+  cutPieces,
   partBytes,
   placePicture,
   splitParts,
@@ -26,7 +27,7 @@ import {
   videoBitrate,
 } from "../src/lib/status-clip.ts";
 import * as guide from "../src/content/status-video-guide.ts";
-import { copyPlane } from "../src/lib/status-frames.ts";
+import { copyPlane, difference, isTelling, looksFor } from "../src/lib/status-frames.ts";
 import { sitePaths } from "../src/lib/site-paths.ts";
 
 const read = (p) => fs.readFileSync(p, "utf8");
@@ -128,6 +129,63 @@ test("a plane of the picture is copied upright whichever way the phone was held"
   const woven = new Uint8Array(6);
   copyPlane({ data: Uint8Array.of(1, 9, 2, 9, 3, 9), offset: 0, stride: 6, step: 2 }, 3, 1, 0, { data: woven, offset: 1, stride: 6, step: 2 });
   assert.deepEqual([...woven], [0, 1, 0, 2, 0, 3]);
+});
+
+test("a clip is sent in pieces that cover it once, the small ones last", () => {
+  for (const sizes of [[1], [399_999], [4_600_000], [38_900_000], [49_999_999, 21_000_001], Array(5).fill(49_000_000), Array(10).fill(25_000_000)]) {
+    const pieces = cutPieces(sizes);
+    sizes.forEach((size, i) => {
+      let at = 0;
+      for (const p of pieces.filter((p) => p.part === i + 1)) {
+        assert.equal(p.start, at);
+        assert.ok(p.end > p.start);
+        at = p.end;
+      }
+      assert.equal(at, size);
+    });
+    const heavy = pieces.map((p) => p.end - p.start);
+    assert.ok(pieces.length <= 100, `${pieces.length} requests`);
+    assert.ok(Math.max(...heavy) < 5_000_000 && heavy.at(-1) <= 600_000, String(heavy));
+  }
+});
+
+test("the table for the graphics chip gives what the filter gives in full", () => {
+  const filter = (x) => (Math.abs(x) >= 2 ? 0 : (1.5625 * (0.4 * x * x - 1) ** 2 - 0.5625) * (0.25 * x * x - 1) ** 2);
+  for (const [from, to] of [[3840, 1920], [2160, 1080], [1280, 1920], [1920, 1280], [850, 1920], [1920, 648], [1080, 1080]]) {
+    const line = Array.from({ length: from }, (_, i) => 0.5 + 0.5 * Math.sin(i * i * 0.37));
+    const between = (x) => line[Math.floor(x)] * (1 - (x % 1)) + (line[Math.floor(x) + 1] ?? 0) * (x % 1);
+    const wide = Math.max(1, from / to);
+    const { count, table } = looksFor(from, to);
+    for (let at = 0; at < to; at += 5) {
+      let made = 0;
+      for (let i = (at * count) * 2; i < (at + 1) * count * 2; i += 2) made += table[i + 1] * between(table[i]);
+      const centre = ((at + 0.5) * from) / to - 0.5;
+      let sum = 0;
+      let all = 0;
+      for (let i = Math.floor(centre - 2 * wide); i <= centre + 2 * wide + 1; i++) {
+        const weight = filter((i - centre) / wide);
+        sum += weight * line[Math.min(from - 1, Math.max(0, i))];
+        all += weight;
+      }
+      assert.ok(Math.abs(made - sum / all) < 0.0005, `${from} to ${to}, dot ${at}`);
+    }
+  }
+});
+
+test("a picture that could hide a mistake is not taken as proof", () => {
+  const place = { left: 4, top: 0, width: 68, height: 102 };
+  const make = (dot) => {
+    const picture = new Uint8Array(76 * 102 * 1.5).fill(16);
+    for (let y = 0; y < 102; y++) for (let x = 0; x < 68; x++) picture[y * 76 + 4 + x] = dot(x, y);
+    return picture;
+  };
+  assert.equal(isTelling(make(() => 90), 76, place), false, "plain");
+  assert.equal(isTelling(make((x) => 3 * x), 76, place), false, "the same upside down");
+  assert.equal(isTelling(make((x, y) => 2 * y), 76, place), false, "the same mirrored");
+  assert.equal(isTelling(make((x, y) => x + y), 76, place), true);
+  assert.equal(difference(make((x, y) => x + y), make((x, y) => x + y)), 0);
+  assert.ok(difference(make((x, y) => x + y), make((x, y) => 67 - x + y)) > 4);
+  assert.ok(difference(make((x, y) => x + y), make(() => 16)) > 4);
 });
 
 test("a caption is cleaned and never cut inside an emoji", () => {
