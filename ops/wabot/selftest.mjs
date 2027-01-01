@@ -9,7 +9,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { generateWAMessageContent, generateWAMessageFromContent, proto } from "baileys";
-import { checkSoundStickerEncoding, clipContent, readFields, soundStickerContent } from "./lib.mjs";
+import {
+  checkSoundStickerEncoding,
+  clipContent,
+  readFields,
+  soundStickerContent,
+  statusVerdict,
+  testClip,
+} from "./lib.mjs";
 
 checkSoundStickerEncoding(proto);
 
@@ -42,7 +49,7 @@ assert.deepEqual(
   [26],
 );
 
-// A Status clip states its size and length and carries the streaming data
+// A Status clip states its size and length, keeps its caption, and carries the streaming data
 // WhatsApp's own apps attach to a video (10 bytes for each 64 KiB).
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wabot-selftest-"));
 const clip = path.join(dir, "clip.mp4");
@@ -53,12 +60,16 @@ const box = (type, size) => {
   return b;
 };
 fs.writeFileSync(clip, Buffer.concat([box("ftyp", 28), box("moov", 1000), box("mdat", 200_000)]));
-const sentClip = await generateWAMessageContent(clipContent(clip, { width: 1152, height: 1920, seconds: 29.8 }, "/9j/4AAQ"), {
-  upload: async () => ({ mediaUrl: "https://mmg.whatsapp.net/v", directPath: "/v" }),
-});
+const sentClip = await generateWAMessageContent(
+  clipContent({ file: clip, width: 1152, height: 1920, seconds: 29.8, caption: "Kandy 😀\nday one" }, "/9j/4AAQ"),
+  { upload: async () => ({ mediaUrl: "https://mmg.whatsapp.net/v", directPath: "/v" }) },
+);
 fs.rmSync(dir, { recursive: true, force: true });
 const { videoMessage } = proto.Message.decode(proto.Message.encode(sentClip).finish());
 assert.deepEqual([videoMessage.width, videoMessage.height, videoMessage.seconds], [1152, 1920, 30]);
 assert.equal(videoMessage.streamingSidecar.length, 40);
+assert.equal(videoMessage.caption, "Kandy 😀\nday one");
+// A test clip is known again when it comes back from somebody's Status.
+assert.match(statusVerdict({ videoMessage }, [testClip("A", sentClip)]), /^Clip A is on your Status exactly/);
 
 console.log("ok: sound sticker fields encode through Baileys", (await import("baileys/package.json", { with: { type: "json" } })).default.version);

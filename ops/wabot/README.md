@@ -16,18 +16,42 @@ How it fits together:
    hands out codes while that is fresh; otherwise it gives the MP4 alone.
 
 It also delivers clips from pasteandsave.com/whatsapp-status-video-compressor.
-Those are filed the same way, as `clip.mp4`, and are only ever sent in a
-private chat: in the group the bot refuses and leaves the code unused. The
+Those are filed the same way, one code for all parts of a video (`1.mp4`,
+`2.mp4` and so on, with the caption for the first in `meta.json`), and are only
+ever sent in a private chat: in the group the bot refuses and leaves the code
+unused. A part is deleted once it is sent, so after a failure the same code
+goes on where it stopped. The
 bot publishes its own number in `bot-status.json` so the page can open that
 chat, which makes the number public. With `ANSWER_DIRECT=0` it does not, and
 the page hides its WhatsApp button.
+
+### What WhatsApp does to a clip
+
+Whether WhatsApp leaves a forwarded clip alone on its way to Status depends on
+the phone, the clip's size and its data rate, and it changes with updates. To
+measure it, make test clips, each three or more seconds longer than the one
+before, and put them under a code by hand: `codes/<10 hex digits>/1.mp4`,
+`2.mp4` and so on, with this `meta.json`:
+
+```json
+{ "expiresAt": 1798779600000, "kind": "clip", "check": true, "caption": "",
+  "clips": [{ "width": 1152, "height": 1920, "seconds": 10 }] }
+```
+
+Save the bot's number as a contact on the phone, send the code, and post the
+clips to Status. For a day the bot compares that person's Status videos with
+the clips, by file fingerprint, and says in the chat which came through
+untouched. It looks at nobody else's Status. If it says nothing within a few
+minutes, save the person's number on the bot's phone too and post one clip again.
+
+### nginx
 
 The site's upload address needs its own nginx block, or clips over 1 MB get a
 413 (`/etc/nginx/conf.d/pasteandsave.conf`):
 
 ```nginx
 location = /api/sticker/clip {
-    client_max_body_size 17m;
+    client_max_body_size 52m;
     proxy_pass http://127.0.0.1:4100;
     proxy_http_version 1.1;
     proxy_set_header Host $host;

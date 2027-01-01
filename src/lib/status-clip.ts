@@ -2,67 +2,113 @@
 // parts, how many bits each part may spend, and the square pixel tag. Kept free
 // of imports so the tests can load it directly.
 //
-// The 1152x1920 size and the tag come from StatusDrop's measurements of
-// December 2026 (github.com/Shamanthnp1/WAstatus): a forwarded clip of that
-// size, tagged with square pixels, was the one WhatsApp did not compress again.
+// Two projects tested on real phones what WhatsApp leaves alone when a clip it
+// already has is forwarded to Status, both in December 2026:
+//   StatusDrop (github.com/Shamanthnp1/WAstatus)  1152x1920 with the square
+//     pixel tag came through on a phone that compressed 1080x1920 again.
+//   StatusClear (github.com/Conqueror102/StatusClear)  a 6.3 Mbps clip came
+//     through byte for byte the same. Its parts weigh up to 60 MB.
+// Hence this size, this tag and 6 Mbps. None of it is promised by WhatsApp.
 
 export type StatusQuality = "1080" | "720";
-export type StatusPreset = { width: number; height: number; maxKbps: number };
+/** codecs: H.264 profiles in order of quality, for devices that lack the best. */
+export type StatusPreset = { width: number; height: number; maxKbps: number; codecs: string[] };
 
 export const STATUS_PRESETS: Record<StatusQuality, StatusPreset> = {
-  "1080": { width: 1152, height: 1920, maxKbps: 3800 },
-  "720": { width: 720, height: 1280, maxKbps: 2200 },
+  "1080": { width: 1152, height: 1920, maxKbps: 6000, codecs: ["avc1.64002a", "avc1.4d002a", "avc1.42e02a"] },
+  "720": { width: 720, height: 1280, maxKbps: 3000, codecs: ["avc1.64001f", "avc1.4d001f", "avc1.42e01f"] },
 };
-export const STATUS_PART_SECONDS = [30, 60] as const;
+/** The suggested length first. */
+export const STATUS_PART_SECONDS = [60, 30] as const;
 export type StatusPartSeconds = (typeof STATUS_PART_SECONDS)[number];
 export const STATUS_FPS = 30;
 export const STATUS_AUDIO_KBPS = 128;
-/** WhatsApp treats 16 MB as the most a normal video may weigh. */
-export const STATUS_MAX_BYTES = 16 * 1000 * 1000;
+/** A 60 second part at full quality, and a little over. */
+export const STATUS_MAX_BYTES = 50 * 1000 * 1000;
 /** Ten half minute parts. More would fill the memory of a small phone. */
 export const STATUS_MAX_SECONDS = 300;
+export const STATUS_MAX_PARTS = STATUS_MAX_SECONDS / Math.min(...STATUS_PART_SECONDS);
+/** How much longer than asked a part may be, so that no tiny one is left over. */
+const SPARE_SECONDS = 2;
 
 /** What an uploaded clip must keep to (see clip-check.ts). A second over covers rounding. */
 export const STATUS_CLIP_RULES = {
   maxBytes: STATUS_MAX_BYTES,
-  maxSeconds: Math.max(...STATUS_PART_SECONDS) + 1,
+  maxSeconds: Math.max(...STATUS_PART_SECONDS) + SPARE_SECONDS + 1,
   sizes: Object.values(STATUS_PRESETS),
 };
+
+/** The longest caption we take along. */
+export const STATUS_CAPTION_MAX = 700;
+
+/**
+ * A caption as it is sent: no hidden control characters, no run of empty lines,
+ * and short enough, without cutting an emoji in half.
+ */
+export function cleanCaption(text: unknown): string {
+  if (typeof text !== "string") return "";
+  const plain = text
+    .slice(0, STATUS_CAPTION_MAX * 8)
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return [...plain].slice(0, STATUS_CAPTION_MAX).join("").trim();
+}
+
+/** Where the video's picture sits in the clip. Every number is even. */
+export type PicturePlace = { left: number; top: number; width: number; height: number };
+
+/**
+ * The whole picture, as large as it fits, never cut or stretched, black around
+ * it. A picture that would grow by a tenth or less keeps its own size: its
+ * pixels then go in exactly as they are, and growing would only soften them.
+ * That covers every ordinary upright phone video (1080x1920 in 1152x1920).
+ */
+export function placePicture(preset: { width: number; height: number }, width: number, height: number): PicturePlace {
+  const fit = Math.min(preset.width / width, preset.height / height);
+  const scale = fit >= 1 && fit <= 1.1 ? 1 : fit;
+  const even = (n: number, most: number) => Math.max(2, Math.min(most, 2 * Math.round((n * scale) / 2)));
+  const w = even(width, preset.width);
+  const h = even(height, preset.height);
+  return { left: 2 * Math.floor((preset.width - w) / 4), top: 2 * Math.floor((preset.height - h) / 4), width: w, height: h };
+}
+
+/**
+ * The clip's pictures a second. Up to 30 the video's own speed is kept, since
+ * making 24 or 25 into 30 repeats pictures and looks jerky. Faster ones drop
+ * evenly to 30, or to 25 where the video counts in fifties.
+ */
+export function clipRate(fps: number): number {
+  const known = [23.976, 24, 25, 29.97, 30].find((rate) => Math.abs(fps - rate) < 0.02);
+  if (known) return known;
+  if (Math.abs(fps - 25) < 0.5 || Math.abs(fps - 50) < 1 || Math.abs(fps - 100) < 2) return 25;
+  if (Math.abs(fps - 24) < 0.5) return 24;
+  return STATUS_FPS;
+}
 
 export type StatusPart = { start: number; end: number };
 
 /**
- * Cuts a video into parts, each a touch under the chosen length so rounding
- * never pushes one over it. When the last part would be shorter than two
- * seconds, all parts are made equal instead.
+ * Cuts a video into parts of the chosen length, the last one with what is
+ * left. A second or two over goes into the parts: a phone's 90 second video is
+ * often 90.4, and that has to make three half minutes, not four. Status takes
+ * up to 90 seconds, so a part may run a little long.
  */
 export function splitParts(duration: number, partSeconds: StatusPartSeconds): StatusPart[] {
   const total = Math.max(1, Math.floor(Math.min(duration, STATUS_MAX_SECONDS) * STATUS_FPS));
-  const full = partSeconds * STATUS_FPS - 6;
-  const count = Math.ceil(total / full);
-  const last = total - (count - 1) * full;
-  const even = count > 1 && last < 2 * STATUS_FPS;
-  const at = (i: number) => (even ? Math.floor((i * total) / count) : Math.min(i * full, total)) / STATUS_FPS;
+  const full = partSeconds * STATUS_FPS;
+  const most = full + SPARE_SECONDS * STATUS_FPS;
+  const count = Math.ceil(total / most);
+  const even = total - (count - 1) * full > most;
+  const at = (i: number) => (even ? Math.floor((i * total) / count) : i < count ? i * full : total) / STATUS_FPS;
   return Array.from({ length: count }, (_, i) => ({ start: at(i), end: at(i + 1) }));
 }
 
-/** The most video bits per second that still keep a part under the size limit. */
+/** The video bits per second for a part: full quality, or what the size limit allows. */
 export function videoBitrate(preset: StatusPreset, seconds: number): number {
   const room = (STATUS_MAX_BYTES * 8 * 0.94) / seconds / 1000 - STATUS_AUDIO_KBPS;
   return Math.round(Math.max(300, Math.min(preset.maxKbps, room))) * 1000;
-}
-
-/**
- * The part of the picture to keep. The picture is fitted into a 9:16 box as
- * wide as the clip, and what sticks out above and below the clip is cut. An
- * ordinary upright video loses about 3 percent at the top and the bottom on
- * 1152x1920, a wide one loses nothing.
- */
-export function cropFor(preset: StatusPreset, width: number, height: number) {
-  const boxHeight = Math.max(preset.height, (preset.width * 16) / 9);
-  const scale = Math.min(preset.width / width, boxHeight / height);
-  const keep = Math.min(height, Math.round(preset.height / scale));
-  return { left: 0, top: Math.floor((height - keep) / 2), width, height: keep };
 }
 
 // ---------------------------------------------------------------------------

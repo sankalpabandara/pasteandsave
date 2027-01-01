@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
 };
 
-const LAST_UPDATED = "December 31, 2026";
+const LAST_UPDATED = "January 1, 2027";
 
 function Section({
   title,
@@ -100,8 +100,9 @@ export default function PrivacyPage() {
 
         <Section title="Stickers and clips sent on WhatsApp">
           <p>
-            When you ask for a sticker or a Status clip on WhatsApp, the finished file waits on our server under a code
-            that works once. We delete it once it is delivered, or after about an hour if the code is never sent.
+            When you ask for a sticker or a Status clip on WhatsApp, the finished file, and the caption if you wrote
+            one, wait on our server under a code that works once. We delete them once they are delivered, or after about
+            an hour if the code is never sent.
           </p>
           <p>
             When you send the code, our WhatsApp number sees your phone number and your message, like anyone you chat

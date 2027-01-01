@@ -6,6 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -14,16 +15,21 @@ import { STATUS_CLIP_RULES } from "../src/lib/status-clip.ts";
 import {
   CLIPS_PER_DAY,
   STICKERS_PER_DAY,
+  STICKER_CODE_TTL_MS,
+  clipUploadFolder,
+  findClipCode,
   readBotStatus,
   resetBotStatusCache,
   saveClipCode,
   saveStickerCode,
+  startClipUpload,
   stickerCodeMessage,
+  sweepStickerCodes,
   takeClipQuota,
   takeStickerQuota,
 } from "../src/lib/sticker-codes.ts";
 import * as guide from "../src/content/status-video-guide.ts";
-import { clipContent, codeKind, numberOf } from "../ops/wabot/lib.mjs";
+import { clipContent, clipsIn, codeKind, numberOf, statusVerdict, testClip } from "../ops/wabot/lib.mjs";
 
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), "status-delivery-"));
 
@@ -50,9 +56,40 @@ function mp4({ width = 1152, height = 1920, seconds = 30, codec = "avc1", tracks
   ]);
 }
 
-test("only clips this site makes are let through", () => {
-  assert.deepEqual(checkClip(mp4(), STATUS_CLIP_RULES), { width: 1152, height: 1920, seconds: 30 });
-  assert.deepEqual(checkClip(mp4({ width: 720, height: 1280, seconds: 60 }), STATUS_CLIP_RULES), { width: 720, height: 1280, seconds: 60 });
+const check = async (data, rules = STATUS_CLIP_RULES) => {
+  const file = path.join(temp(), "clip.mp4");
+  fs.writeFileSync(file, data);
+  return checkClip(file, rules);
+};
+
+/** Puts a video's parts where the site collects them, and files them under one code. */
+let uploads = 0;
+async function saveVideo(dir, parts, caption = "") {
+  const id = (++uploads).toString(16).padStart(32, "0");
+  const folder = clipUploadFolder(id, parts.length, dir);
+  assert.equal(await startClipUpload(folder), true);
+  assert.equal(await startClipUpload(folder), false, "the same part sent again does not start over");
+  const clips = [];
+  for (const [i, data] of parts.entries()) {
+    fs.writeFileSync(path.join(folder, `${i + 1}.mp4`), data);
+    clips.push(await checkClip(path.join(folder, `${i + 1}.mp4`), STATUS_CLIP_RULES));
+  }
+  const saved = await saveClipCode(id, { caption, clips }, dir);
+  assert.deepEqual(await findClipCode(id, dir), saved, "asking twice gives the same code");
+  return saved;
+}
+
+test("only clips this site makes are let through", async () => {
+  assert.deepEqual(await check(mp4()), { width: 1152, height: 1920, seconds: 30 });
+  assert.deepEqual(await check(mp4({ width: 720, height: 1280, seconds: 62 })), { width: 720, height: 1280, seconds: 62 });
+  assert.equal(await checkClip(path.join(temp(), "missing.mp4"), STATUS_CLIP_RULES), null);
+  // The index after the pictures, and a picture box that states its size the long way.
+  const [ftyp, moov, mdat] = [mp4().subarray(0, 16), mp4().subarray(16, -15), mp4().subarray(-15)];
+  const long = Buffer.concat([u32(1), Buffer.from("mdat"), u32(0, 23), Buffer.from("PICTURE")]);
+  assert.ok(await check(Buffer.concat([ftyp, mdat, moov])));
+  assert.ok(await check(Buffer.concat([ftyp, long, moov])));
+  assert.equal(await check(Buffer.concat([ftyp, moov, moov, mdat])), null, "two indexes");
+  assert.equal(await check(mp4(), { ...STATUS_CLIP_RULES, maxBytes: 100 }), null, "too heavy");
   for (const [why, file] of Object.entries({
     size: mp4({ width: 1920, height: 1080 }),
     long: mp4({ seconds: 90 }),
@@ -64,34 +101,45 @@ test("only clips this site makes are let through", () => {
     nothing: Buffer.alloc(0),
     text: Buffer.from("<html>not a video at all</html>"),
     zeros: Buffer.alloc(4096),
-    heavy: Buffer.concat([mp4(), box("free", Buffer.alloc(16_000_000))]),
   })) {
-    assert.equal(checkClip(file, STATUS_CLIP_RULES), null, why);
+    assert.equal(await check(file), null, why);
   }
 });
 
-test("a clip waits under a code of its own kind, and few enough may wait", async () => {
+test("all parts of a video wait under one code, which is not a sticker's", async () => {
   const dir = temp();
-  const info = { width: 1152, height: 1920, seconds: 29.8 };
-  const { code } = await saveClipCode(mp4(), info, dir);
+  const { code } = await saveVideo(dir, [mp4(), mp4({ seconds: 12 })], "Kandy 😀");
+  assert.match(code, /^[0-9a-f]{10}$/);
   assert.equal(await codeKind(dir, code), "clip");
+  const clips = await clipsIn(path.join(dir, "codes", code));
+  assert.deepEqual(clips.map((c) => [path.basename(c.file), c.seconds, c.caption]), [["1.mp4", 30, "Kandy 😀"], ["2.mp4", 12, ""]]);
   const sticker = await saveStickerCode({ webp: Buffer.from("w"), ogg: null }, dir);
   assert.equal(await codeKind(dir, sticker.code), "sticker");
   assert.equal(await codeKind(dir, "0000000000"), null);
   assert.equal(await codeKind(dir, "../../etc"), null);
-  // 198 more, copied rather than saved one by one: every save sweeps them all.
-  for (let i = 1; i < 199; i++) {
-    fs.cpSync(path.join(dir, "codes", code), path.join(dir, "codes", String(i).padStart(10, "0")), { recursive: true });
-  }
-  assert.ok(await saveClipCode(Buffer.from("x"), info, dir), "the 200th fits");
-  assert.equal(await saveClipCode(Buffer.from("x"), info, dir), null);
-  assert.ok(await saveStickerCode({ webp: Buffer.from("w"), ogg: null }, dir), "stickers still go through");
+  for (const id of ["", "../../../../etc/passwd", "F".repeat(32), "a".repeat(31)]) assert.equal(clipUploadFolder(id, 2, dir), null);
+  assert.equal(await findClipCode("f".repeat(32), dir), null);
 });
 
-test("clips and stickers are counted apart", async () => {
+test("a video that never arrived in full is deleted after an hour", async () => {
   const dir = temp();
-  for (let i = 0; i < CLIPS_PER_DAY; i++) assert.ok((await takeClipQuota("1.2.3.4", dir)).ok);
-  assert.equal((await takeClipQuota("1.2.3.4", dir)).ok, false);
+  const folder = clipUploadFolder("a".repeat(32), 3, dir);
+  await startClipUpload(folder);
+  fs.writeFileSync(path.join(folder, "1.mp4"), mp4());
+  assert.equal(await sweepStickerCodes(dir, Date.now() + STICKER_CODE_TTL_MS - 60_000), 0);
+  assert.equal(await sweepStickerCodes(dir, Date.now() + STICKER_CODE_TTL_MS + 60_000), 1);
+  assert.equal(fs.existsSync(folder), false);
+});
+
+test("clips and stickers are counted apart, and a video's parts all at once or not at all", async () => {
+  const dir = temp();
+  for (let i = 0; i < 9; i++) assert.ok((await takeClipQuota("1.2.3.4", 10, dir)).ok);
+  const last = await takeClipQuota("1.2.3.4", 10, dir);
+  assert.ok(last.ok);
+  assert.equal((await takeClipQuota("1.2.3.4", 1, dir)).ok, false);
+  await last.release();
+  assert.equal((await takeClipQuota("1.2.3.4", 11, dir)).ok, false);
+  assert.ok((await takeClipQuota("1.2.3.4", 10, dir)).ok);
   assert.ok((await takeStickerQuota("1.2.3.4", dir)).ok);
   assert.ok(JSON.stringify(guide.STATUS_VIDEO_FAQS).includes(`"${CLIPS_PER_DAY} a day.`));
   const bot = fs.readFileSync("ops/wabot/index.mjs", "utf8");
@@ -115,9 +163,28 @@ test("the bot's number is read from its own id, and the site trusts only a numbe
   assert.equal(status(undefined), null);
 });
 
-test("the message states size and length and has no caption", () => {
-  const c = clipContent("a.mp4", { width: 1152, height: 1920, seconds: 29.8 }, "abc");
-  assert.deepEqual(c, { video: { url: "a.mp4" }, mimetype: "video/mp4", width: 1152, height: 1920, seconds: 30, jpegThumbnail: "abc" });
+test("the message states size and length, and has a caption only when there is one", () => {
+  const clip = { file: "a.mp4", width: 1152, height: 1920, seconds: 29.8, caption: "" };
+  const plain = { video: { url: "a.mp4" }, mimetype: "video/mp4", width: 1152, height: 1920, seconds: 30, jpegThumbnail: "abc" };
+  assert.deepEqual(clipContent(clip, "abc"), plain);
+  assert.deepEqual(clipContent({ ...clip, caption: "Hi" }, "abc"), { ...plain, caption: "Hi" });
+});
+
+test("a test clip on a Status is told apart from one WhatsApp made again", () => {
+  const video = (print, seconds, bytes, width, height) => ({ videoMessage: { fileSha256: Buffer.from(print), seconds, fileLength: bytes, width, height } });
+  const clips = [testClip("A", video("one", 10, 7_600_000)), testClip("B", video("two", 13, 9_900_000))];
+  assert.equal(statusVerdict(video("two", 13, 9_900_000, 1152, 1920), clips), "Clip B is on your Status exactly as we sent it.");
+  assert.equal(
+    statusVerdict({ ephemeralMessage: { message: video("new", 12, 1_940_000, 720, 1280) } }, clips),
+    "WhatsApp compressed clip B again: 720 by 1280, 1.9 MB instead of 9.9 MB.",
+  );
+  assert.equal(statusVerdict(video("other", 33, 5_000_000, 720, 1280), clips), null, "another video of theirs");
+  assert.equal(statusVerdict({ imageMessage: {} }, clips), null);
+});
+
+test("nginx lets through what the page may send", () => {
+  const limit = Number(/client_max_body_size (\d+)m;/.exec(fs.readFileSync("ops/wabot/README.md", "utf8"))[1]);
+  assert.ok(limit * 1024 * 1024 > STATUS_CLIP_RULES.maxBytes);
 });
 
 test("proxy.ts leaves the clip upload alone", () => {
@@ -127,6 +194,7 @@ test("proxy.ts leaves the clip upload alone", () => {
 // ---- the whole bot, with WhatsApp replaced ---------------------------------
 
 const FAKE_BAILEYS = `
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 const out = (x) => process.send(x);
 const enc = { encode: (m, w) => w };
@@ -137,7 +205,7 @@ export const fetchLatestBaileysVersion = async () => ({ version: [1] });
 export const useMultiFileAuthState = async () => ({ state: { creds: { registered: true } }, saveCreds() {} });
 export const prepareWAMessageMedia = async (m) => (m.sticker ? { stickerMessage: {} } : { audioMessage: {} });
 export const generateWAMessageFromContent = (_c, message) => ({ key: { id: "s" }, message });
-let failing = false;
+let failing = null;
 export default function make() {
   const on = {};
   process.on("message", (m) => { if ("failing" in m) failing = m.failing; else on["messages.upsert"]({ type: "notify", messages: [m] }); });
@@ -148,9 +216,12 @@ export default function make() {
     groupMetadata: async () => ({ participants: [] }), groupInviteCode: async () => "AbCdEfGhIjKlMnOp",
     relayMessage: async (chat) => out({ chat, sticker: true }),
     sendMessage: async (chat, c) => {
-      if (c.video && failing) throw new Error("upload failed");
-      out(c.video ? { chat, clip: fs.readFileSync(c.video.url, "latin1"), width: c.width, height: c.height, seconds: c.seconds } : { chat, text: c.text });
-      return { key: { id: "v" }, message: {} };
+      if (c.video && failing && fs.readFileSync(c.video.url, "latin1").endsWith(failing)) throw new Error("upload failed");
+      out(c.video ? { chat, clip: fs.readFileSync(c.video.url, "latin1"), width: c.width, height: c.height, seconds: c.seconds, ...(c.caption && { caption: c.caption }) } : { chat, text: c.text });
+      if (!c.video) return { key: { id: "v" }, message: {} };
+      const file = fs.readFileSync(c.video.url);
+      const fileSha256 = createHash("sha256").update(file).digest();
+      return { key: { id: "v" }, message: { videoMessage: { seconds: c.seconds, fileLength: file.length, fileSha256 } } };
     },
   };
 }`;
@@ -179,6 +250,7 @@ test("the bot sends clips privately, never to the group, and stickers as before"
   const bot = spawn(process.execPath, [path.join(dir, "index.mjs")], {
     env: { ...process.env, STICKER_STORE_DIR: store, WABOT_AUTH_DIR: path.join(dir, "auth"), WABOT_STATE_FILE: state },
     stdio: ["ignore", "ignore", "inherit", "ipc"],
+    serialization: "advanced",
   });
   t.after(() => bot.kill());
   const inbox = [];
@@ -204,30 +276,66 @@ test("the bot sends clips privately, never to the group, and stickers as before"
   resetBotStatusCache();
   assert.equal(readBotStatus(store).number, "15550001111");
 
-  const info = { width: 1152, height: 1920, seconds: 29.8 };
-  const { code } = await saveClipCode(mp4(), info, store);
+  // Three parts that can be told apart by their last letter.
+  const part = (letter, seconds) => Buffer.concat([mp4({ seconds }), box("free", Buffer.from(letter))]);
+  const arrives = (letter, seconds, caption) =>
+    ({ chat: "888@lid", clip: part(letter, seconds).toString("latin1"), width: 1152, height: 1920, seconds, ...(caption && { caption }) });
+
+  const { code } = await saveVideo(store, [part("A", 30), part("B", 30), part("C", 9)], "Kandy 😀");
   say("1@g.us", code);
   assert.match((await next()).text, /private chat/);
   assert.equal(await codeKind(store, code), "clip", "the code still works");
 
-  bot.send({ failing: true });
+  // The second part fails. The same code then goes on from there, without doubles.
+  bot.send({ failing: "B" });
   say("888@lid", code);
+  assert.deepEqual(await next(), arrives("A", 30, "Kandy 😀"));
   assert.match((await next()).text, /same code again/);
-  bot.send({ failing: false });
+  bot.send({ failing: null });
   say("888@lid", code);
-  assert.deepEqual(await next(), { chat: "888@lid", clip: mp4().toString("latin1"), width: 1152, height: 1920, seconds: 30 });
-  assert.match((await next()).text, /My status/);
+  assert.deepEqual(await next(), arrives("B", 30));
+  assert.deepEqual(await next(), arrives("C", 9));
   assert.equal(fs.existsSync(path.join(store, "codes", code)), false);
 
   say("888@lid", code);
   await next(); // the cross on the used code
   assert.match((await next()).text, /already used/);
 
-  const second = await saveClipCode(mp4(), info, store);
+  // A code from before parts shared one still works, and a new person gets the steps.
+  const old = path.join(store, "codes", "00000000aa");
+  fs.mkdirSync(old);
+  fs.writeFileSync(path.join(old, "clip.mp4"), mp4());
+  fs.writeFileSync(path.join(old, "meta.json"), JSON.stringify({ expiresAt: Date.now() + 60_000, kind: "clip", width: 1152, height: 1920, seconds: 29.8 }));
+  say("999@lid", "00000000aa");
+  assert.deepEqual(await next(), { chat: "999@lid", clip: mp4().toString("latin1"), width: 1152, height: 1920, seconds: 30 });
+  assert.match((await next()).text, /My status/);
+
+  const second = await saveVideo(store, [mp4()]);
   const sticker = await saveStickerCode({ webp: Buffer.from("w"), ogg: null }, store);
-  say("888@lid", second.code);
+  say("999@lid", second.code);
   say("1@g.us", sticker.code);
   assert.ok((await next()).clip, "a second clip comes without the steps again");
   assert.deepEqual(await next(), { chat: "1@g.us", sticker: true });
   assert.deepEqual(fs.readdirSync(path.join(store, "claimed")), []);
+
+  // Our own test code: the bot says what became of its clips on that person's Status, and only theirs.
+  const tests = path.join(store, "codes", "00000000bb");
+  fs.mkdirSync(tests);
+  const clips = [10, 13].map((seconds) => ({ width: 1152, height: 1920, seconds }));
+  clips.forEach((c, i) => fs.writeFileSync(path.join(tests, `${i + 1}.mp4`), mp4(c)));
+  fs.writeFileSync(path.join(tests, "meta.json"), JSON.stringify({ expiresAt: Date.now() + 60_000, kind: "clip", check: true, clips }));
+  const post = (participant, seconds, file) =>
+    bot.send({
+      key: { remoteJid: "status@broadcast", participant, id: String(++id) },
+      message: { videoMessage: { width: 720, height: 1280, seconds, fileLength: file.length, fileSha256: createHash("sha256").update(file).digest() } },
+    });
+  say("999@lid", "00000000bb");
+  assert.equal((await next()).seconds, 10);
+  assert.equal((await next()).seconds, 13);
+  post("555@lid", 10, mp4(clips[0]));
+  post("999:4@lid", 10, mp4(clips[0]));
+  assert.deepEqual(await next(), { chat: "999@lid", text: "Clip A is on your Status exactly as we sent it." });
+  post("999@lid", 40, Buffer.from("their own video"));
+  post("999@lid", 13, Buffer.from("made again"));
+  assert.match((await next()).text, /^WhatsApp compressed clip B again: 720 by 1280/);
 });

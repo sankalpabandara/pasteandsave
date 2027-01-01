@@ -18,8 +18,8 @@ export function findCode(text) {
   return match ? match[1].toLowerCase() : null;
 }
 
-/** The text of a message: typed, a reply, or a caption, through the wrappers WhatsApp adds. */
-export function messageText(message) {
+/** What is inside the wrappers WhatsApp adds to a message. */
+function unwrap(message) {
   let m = message;
   for (let i = 0; i < 4 && m; i++) {
     const inner =
@@ -31,6 +31,12 @@ export function messageText(message) {
     if (!inner) break;
     m = inner;
   }
+  return m;
+}
+
+/** The text of a message: typed, a reply, or a caption. */
+export function messageText(message) {
+  const m = unwrap(message);
   if (!m) return "";
   return (
     m.conversation ||
@@ -186,21 +192,66 @@ export async function codeKind(store, code) {
 }
 
 /**
+ * The parts of a claimed Status video that are still to be sent, in order. A
+ * part's file is deleted once it is sent, so after a failure the same code goes
+ * on where it stopped. The visitor's caption belongs to the first part. Only
+ * our own test clips have a letter.
+ */
+export async function clipsIn(folder) {
+  const meta = JSON.parse(await fsp.readFile(path.join(folder, "meta.json"), "utf8"));
+  const files = await fsp.readdir(folder);
+  // Before January 2027 a code held one part, called clip.mp4.
+  const parts = meta.clips ?? [meta];
+  return parts
+    .map((part, i) => ({
+      ...part,
+      name: meta.clips ? `${i + 1}.mp4` : "clip.mp4",
+      caption: i === 0 ? meta.caption : "",
+      letter: meta.check === true ? String.fromCharCode(65 + i) : null,
+    }))
+    .filter((part) => files.includes(part.name))
+    .map(({ name, ...part }) => ({ ...part, file: path.join(folder, name) }));
+}
+
+/**
  * The message for a Status clip. The size and length are stated because
  * Baileys leaves them out for videos: a phone that has to work them out
  * decodes the clip, and may then compress it again on the way to Status.
- * There is no caption, since a forwarded one would show on the Status.
  */
-export function clipContent(file, meta, jpegThumbnail) {
+export function clipContent(clip, jpegThumbnail) {
   const content = {
-    video: { url: file },
+    video: { url: clip.file },
     mimetype: "video/mp4",
-    width: meta.width,
-    height: meta.height,
-    seconds: Math.max(1, Math.round(meta.seconds)),
+    width: clip.width,
+    height: clip.height,
+    seconds: Math.max(1, Math.round(clip.seconds)),
   };
+  if (clip.caption) content.caption = clip.caption;
   if (jpegThumbnail) content.jpegThumbnail = jpegThumbnail;
   return content;
+}
+
+const fingerprint = (video) => Buffer.from(video.fileSha256 ?? []).toString("base64");
+const megabytes = (bytes) => `${(Number(bytes) / 1e6).toFixed(1)} MB`;
+
+/** What a test clip is recognised by later, from the message it was sent in. */
+export function testClip(letter, { videoMessage: video }) {
+  return { letter, seconds: video.seconds, bytes: Number(video.fileLength), print: fingerprint(video) };
+}
+
+/**
+ * What became of a test clip on its way to somebody's Status, in words for
+ * them. null when the post is not one of the clips. One that WhatsApp made
+ * again is known by its length, so test clips differ by three seconds or more.
+ */
+export function statusVerdict(message, clips) {
+  const video = unwrap(message)?.videoMessage;
+  if (!video) return null;
+  const same = clips.find((clip) => clip.print === fingerprint(video));
+  if (same) return `Clip ${same.letter} is on your Status exactly as we sent it.`;
+  const again = clips.find((clip) => Math.abs(clip.seconds - video.seconds) < 2);
+  if (!again) return null;
+  return `WhatsApp compressed clip ${again.letter} again: ${video.width} by ${video.height}, ${megabytes(video.fileLength)} instead of ${megabytes(again.bytes)}.`;
 }
 
 /** The phone number in a WhatsApp id such as 94770000000:3@s.whatsapp.net, or null. */

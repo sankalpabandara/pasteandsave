@@ -19,7 +19,7 @@ const CHANGED = {
   // The Spanish, Portuguese and Indonesian Facebook pages came after the English one.
   facebookTranslations: new Date("2026-12-31T00:00:00Z"),
   stickers: new Date("2026-12-09T00:00:00Z"),
-  statusVideo: new Date("2026-12-31T00:00:00Z"),
+  statusVideo: new Date("2027-01-01T00:00:00Z"),
   extension: new Date("2026-11-28T00:00:00Z"),
   supportedSites: new Date("2026-11-28T00:00:00Z"),
   // The day the page was added. Its numbers move every day, but this date is only
@@ -27,7 +27,7 @@ const CHANGED = {
   status: new Date("2026-12-24T00:00:00Z"),
   assistantTools: new Date("2026-12-24T00:00:00Z"),
   terms: new Date("2026-11-25T00:00:00Z"),
-  privacy: new Date("2026-12-31T00:00:00Z"),
+  privacy: new Date("2027-01-01T00:00:00Z"),
 };
 
 /** Every language's address for a translated page, so each is listed and linked to the others. */

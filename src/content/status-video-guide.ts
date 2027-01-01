@@ -13,7 +13,7 @@ export const STATUS_VIDEO_PATH = `/${STATUS_VIDEO_SLUG}`;
 export const STATUS_VIDEO_META = {
   title: "WhatsApp Status Video Compressor: 1080p, Free",
   description:
-    "Compress a video for WhatsApp Status before you share it. Pick 1080p or 720p and 30 or 60 second parts. Your own device does the work. Free.",
+    "Compress a video for WhatsApp Status before you share it. Pick 1080p or 720p and 60 or 30 second parts. Your own device does the work. Free.",
   keywords: [
     "whatsapp status video compressor",
     "compress video for whatsapp status",
@@ -39,9 +39,9 @@ export const STATUS_VIDEO_POST_STEPS: string[] = [
 
 /** The same when our WhatsApp number sends the clip. Shown in the tool while that works. */
 export const STATUS_VIDEO_WHATSAPP_STEPS: string[] = [
-  "Tap Get it on WhatsApp, then open the chat and send the code that is already typed. The clip comes back in the chat.",
-  "Hold the clip we sent you and tap Forward.",
-  "Choose My status and send. Do not crop or trim it.",
+  "Tap Get it on WhatsApp, then open the chat and send the code that is already typed. The whole video comes back in the chat.",
+  "Hold the video we sent you and tap Forward. With several parts, hold the first, tap the others and forward them together.",
+  "Choose My status and send. Do not crop or trim anything.",
 ];
 
 /** WhatsApp's own setting. It matters for every way of posting. */
@@ -55,11 +55,11 @@ export const STATUS_VIDEO_STEPS: { title: string; body: string }[] = [
   },
   {
     title: "Pick quality and length",
-    body: "1080p keeps the most detail. A long video is cut into parts of 30 or 60 seconds, ready to post one after another.",
+    body: "1080p keeps the most detail. A long video is cut into parts of 60 or 30 seconds, ready to post one after another.",
   },
   {
-    title: "Compress and share",
-    body: "Tap Compress video and keep the page open. Then share each part to WhatsApp, or save it to your device.",
+    title: "Compress and post",
+    body: "Tap Compress video and keep the page open. Then get every part on WhatsApp with one code, or save them to your device.",
   },
 ];
 
@@ -69,7 +69,19 @@ export const STATUS_VIDEO_GUIDE: GuideSection[] = [
     heading: "Why WhatsApp Status videos look blurry",
     paragraphs: [
       "WhatsApp makes videos smaller before it posts them. A phone video is large, so WhatsApp squeezes it hard, and the result looks soft on other phones.",
-      "This page does that work first, with more care. It gives WhatsApp a clip that is already small, so there is less reason to squeeze it again.",
+      "This page makes the clip first, with much more care. Then our WhatsApp number sends it to you. You forward a video that is already on WhatsApp instead of uploading a new one, so there is less reason to squeeze it again.",
+    ],
+  },
+  {
+    id: "detail",
+    heading: "How we keep the detail",
+    paragraphs: ["Small things like hair, grass and text go first when a video is compressed. This is what we do about it."],
+    points: [
+      "The picture is never cropped or stretched. At 1080p, an ordinary upright phone video keeps every pixel in its own place.",
+      "Light and colour stay in the form that phone videos use. Turning them into screen colours and back would lose a little each time.",
+      "The clip gets much more data than WhatsApp normally gives a video. That is where most of the detail comes from.",
+      "The first picture gets extra work, because a compressed video usually starts soft.",
+      "A light sharpening makes up for what compression takes away.",
     ],
   },
   {
@@ -82,7 +94,8 @@ export const STATUS_VIDEO_GUIDE: GuideSection[] = [
     id: "on-whatsapp",
     heading: "Get the clip on WhatsApp",
     paragraphs: [
-      "When you share a video from your phone, WhatsApp can compress it before it is even sent. So the page can also send you the finished clip from our own WhatsApp number, and you only have to forward it. The button shows up when that number is online.",
+      "When you share a video from your phone, WhatsApp can compress it before it is even sent. So the page can also send you the finished video from our own WhatsApp number, and you only have to forward it. One code brings all parts. The button shows up when that number is online.",
+      "You can write a caption before you tap the button. It arrives with the video, or with the first part when there are several.",
       "If a forwarded clip still looks blurry, save the one we sent you. Send it to your own chat from your gallery with HD switched on, then forward that copy.",
     ],
     steps: STATUS_VIDEO_WHATSAPP_STEPS,
@@ -93,8 +106,9 @@ export const STATUS_VIDEO_GUIDE: GuideSection[] = [
     paragraphs: [],
     points: [
       "1080p clips are 1152 by 1920 pixels. 720p clips are 720 by 1280.",
-      "Every clip is an MP4 at 30 frames a second and under 16 MB.",
-      "An ordinary upright video loses a thin strip at the top and bottom in 1080p. A wide video keeps its whole picture, with black above and below.",
+      "Every clip is an MP4 and under 50 MB. A minute in 1080p is about 46 MB, and in 720p about 24 MB.",
+      "The whole picture is kept. An ordinary upright video gets a thin black strip on the left and right in 1080p. A wide video has black above and below.",
+      "A video with up to 30 frames a second keeps its own speed. A faster one comes down to 30 or 25.",
       "HDR video is turned into normal colour, so it does not look washed out on other phones.",
       "The place where the video was filmed is left out of the new file.",
     ],
@@ -120,7 +134,11 @@ export const STATUS_VIDEO_FAQS: { q: string; a: string }[] = [
   },
   {
     q: "How many clips can I get on WhatsApp?",
-    a: "10 a day. A code works once and for one hour. Saving and sharing clips from the page has no such limit.",
+    a: "20 a day. One code brings all parts of a video. It works once and for one hour. Saving clips from the page has no such limit.",
+  },
+  {
+    q: "Can I add a caption?",
+    a: "Yes. Write it before you tap Get it on WhatsApp and it arrives under the video. With several parts it comes with the first one.",
   },
   {
     q: "Will my WhatsApp Status be perfectly sharp?",
@@ -128,11 +146,15 @@ export const STATUS_VIDEO_FAQS: { q: string; a: string }[] = [
   },
   {
     q: "Should I choose 30 or 60 seconds?",
-    a: "30 seconds looks better. Every part has to stay under 16 MB, so a 60 second part gets about half as much data for each second.",
+    a: "60 seconds for most videos. Both look the same, and you have half as many parts to post. Choose 30 if you like short Status updates.",
   },
   {
     q: "Should I choose 1080p or 720p?",
-    a: "Start with 1080p. Choose 720p if your phone is older or slow, or if the video was filmed in low quality.",
+    a: "Start with 1080p. Choose 720p if your phone is older or slow, if the video was filmed in low quality, or to save mobile data. It is about half the size.",
+  },
+  {
+    q: "My video is sharp, so why is the clip soft?",
+    a: "Look at the video you chose. One that came through WhatsApp or another app is often a small copy, and the page tells you when it is. Choose the original from your camera.",
   },
   {
     q: "How long can the video be?",

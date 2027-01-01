@@ -35,12 +35,15 @@ import {
   checkSoundStickerEncoding,
   claimSticker,
   clipContent,
+  clipsIn,
   codeKind,
   findCode,
   messageText,
   numberOf,
   releaseSticker,
   soundStickerContent,
+  statusVerdict,
+  testClip,
 } from "./lib.mjs";
 
 const STORE = process.env.STICKER_STORE_DIR || "/var/lib/pasteandsave/stickers";
@@ -69,10 +72,10 @@ const BURST = new SenderLimit(8, 10 * 60 * 1000);
 // that sends too much is banned.
 const STICKERS_PER_DAY = 5;
 const DAILY = new SenderLimit(STICKERS_PER_DAY, 24 * 60 * 60 * 1000);
-// The same for Status clips. The site allows ten a day too.
-const CLIPS_PER_DAY = 10;
+// The same for Status clips. A five minute video makes up to ten of them.
+const CLIPS_PER_DAY = 20;
 const DAILY_CLIPS = new SenderLimit(CLIPS_PER_DAY, 24 * 60 * 60 * 1000);
-// A clip is up to 16 MB. A send stuck longer than this must not hold up the queue.
+// A clip is up to 50 MB. A send stuck longer than this must not hold up the queue.
 const CLIP_SEND_TIMEOUT_MS = 3 * 60 * 1000;
 // Never more waiting than this; past it new requests are refused.
 const MAX_QUEUE = 300;
@@ -342,16 +345,19 @@ let working = false;
 // Senders already told they reached the day's limit, so they are told once.
 const warned = new Set();
 
-/** Who sent it, the same for all their devices (the :12 device part removed). */
+/** The same for all of somebody's devices (the :12 device part removed). */
+const person = (jid) => jid.replace(/:[0-9]+@/, "@");
+
+/** Who sent it. */
 function senderOf(m) {
-  return (m.key.participant || m.key.remoteJid).replace(/:[0-9]+@/, "@");
+  return person(m.key.participant || m.key.remoteJid);
 }
 
 const LIMIT_TEXT = `That is ${STICKERS_PER_DAY} stickers today, the most we can send to one person. Make a new one tomorrow.`;
-const CLIP_LIMIT_TEXT = `That is ${CLIPS_PER_DAY} clips today, the most we can send to one person. You can still save clips on the page.`;
+const CLIP_LIMIT_TEXT = `We can send one person ${CLIPS_PER_DAY} clips a day, and this is more than you have left today. You can still save them on the page.`;
 const CLIP_STEPS_TEXT =
   "First time only: in WhatsApp open Settings, Storage and data, and set Media upload quality to HD.\n\n" +
-  "To post it, hold the video and tap Forward, then choose My status. Do not crop or trim it.\n\n" +
+  "To post it, hold the video and tap Forward, then choose My status. With several parts, hold the first, tap the others and forward them together. Do not crop or trim them.\n\n" +
   "If it looks blurry from another phone, save the video, send it to your own chat from your gallery with HD on, and forward that copy.";
 
 async function tellLimitOnce(m, sender, text) {
@@ -366,7 +372,8 @@ function onMessage(m) {
   try {
     if (!m.message || m.key.fromMe) return;
     const chat = m.key.remoteJid;
-    if (!chat || chat === "status@broadcast" || chat.endsWith("@newsletter") || chat.endsWith("@broadcast")) return;
+    if (chat === "status@broadcast") return checkStatus(m);
+    if (!chat || chat.endsWith("@newsletter") || chat.endsWith("@broadcast")) return;
     const isGroup = chat.endsWith("@g.us");
     if (isGroup && !state.groups.includes(chat)) return;
     if (!isGroup && !ANSWER_DIRECT) return;
@@ -511,31 +518,66 @@ async function deliverClip(m, code, sender) {
     await replyText(m, "That code is for a video, so we only send it in a private chat. Use the Open WhatsApp button on the page.");
     return;
   }
-  if (!DAILY_CLIPS.allowed(sender)) return tellLimitOnce(m, sender, CLIP_LIMIT_TEXT);
   const folder = await claimSticker(STORE, code);
   if (!folder) {
     await replyText(m, `That code has run out or was already used. Make a new clip at ${CLIP_PAGE} and send the new code.`);
     return;
   }
+  const today = DAILY_CLIPS.recent(sender).length;
+  const first = today === 0;
   try {
-    const file = path.join(folder, "clip.mp4");
-    const meta = JSON.parse(await fsp.readFile(path.join(folder, "meta.json"), "utf8"));
-    const content = clipContent(file, meta, await thumbnail(file));
-    const message = await withTimeout(sock.sendMessage(chat, content), CLIP_SEND_TIMEOUT_MS);
-    sent.set(message.key.id, message.message);
-    if (sent.size > 500) sent.delete(sent.keys().next().value);
-    log(`sent clip ${code} (${meta.width}x${meta.height}, ${content.seconds} s)`);
+    const clips = await clipsIn(folder);
+    if (today + clips.length > CLIPS_PER_DAY) {
+      await releaseSticker(STORE, folder, code);
+      return tellLimitOnce(m, sender, CLIP_LIMIT_TEXT);
+    }
+    for (const [i, clip] of clips.entries()) {
+      if (i > 0) await new Promise((r) => setTimeout(r, SEND_GAP_MS));
+      const content = clipContent(clip, await thumbnail(clip.file));
+      const message = await withTimeout(sock.sendMessage(chat, content), CLIP_SEND_TIMEOUT_MS);
+      sent.set(message.key.id, message.message);
+      if (sent.size > 500) sent.delete(sent.keys().next().value);
+      DAILY_CLIPS.record(sender);
+      if (clip.letter) watchStatus(m, testClip(clip.letter, message.message));
+      await fsp.rm(clip.file, { force: true });
+      log(`sent clip ${code} (${clip.width}x${clip.height}, ${content.seconds} s, ${i + 1} of ${clips.length})`);
+    }
   } catch (err) {
     log(`sending clip ${code} failed:`, err?.message || err);
     await releaseSticker(STORE, folder, code);
     await replyText(m, "That did not go through. Send the same code again in a minute.");
     return;
   }
-  const first = DAILY_CLIPS.recent(sender).length === 0;
-  DAILY_CLIPS.record(sender);
   await fsp.rm(folder, { recursive: true, force: true }).catch(() => {});
   // Once a day is enough: every message counts against the number.
   if (first) await replyText(m, CLIP_STEPS_TEXT);
+}
+
+// ---- what WhatsApp does to a clip on its way to Status ---------------------
+//
+// Only for test codes, which we make by hand (see README.md). For a day after
+// one, the bot compares the Status videos of the person who used it with the
+// clips it sent them, by file fingerprint, and tells them which ones came
+// through untouched. It looks at nobody else's Status.
+
+const WATCH_MS = 24 * 60 * 60 * 1000;
+const watched = new Map();
+
+function watchStatus(m, clip) {
+  // WhatsApp knows a person by two ids and may use either.
+  const ids = [m.key.remoteJid, m.key.remoteJidAlt].filter(Boolean).map(person);
+  const clips = [...(watched.get(ids[0])?.clips ?? []), clip];
+  for (const id of ids) watched.set(id, { m, clips, until: Date.now() + WATCH_MS });
+}
+
+function checkStatus(m) {
+  const ids = [m.key.participant, m.key.participantAlt].filter(Boolean).map(person);
+  const watch = ids.map((id) => watched.get(id)).find(Boolean);
+  if (!watch || Date.now() > watch.until) return;
+  const verdict = statusVerdict(m.message, watch.clips);
+  if (!verdict) return;
+  log(`status check: ${verdict}`);
+  replyText(watch.m, verdict).catch((err) => log("could not tell the result:", err?.message || err));
 }
 
 // ---- housekeeping ----------------------------------------------------------
@@ -551,6 +593,13 @@ async function sweep() {
     }
   } catch {
     // Nothing claimed yet.
+  }
+  // Videos whose upload stopped halfway, an hour after their last part.
+  const uploads = path.join(STORE, "uploads");
+  for (const name of await fsp.readdir(uploads).catch(() => [])) {
+    const folder = path.join(uploads, name);
+    const at = (await fsp.stat(folder).catch(() => null))?.mtimeMs ?? now;
+    if (now - at > 60 * 60 * 1000) await fsp.rm(folder, { recursive: true, force: true }).catch(() => {});
   }
   // Unused codes that ran out. The site sweeps these too, on its own schedule.
   try {

@@ -9,8 +9,10 @@
 //   <store>/codes/<code>/sticker.webp   the animated picture
 //   <store>/codes/<code>/sound.ogg      its sound (missing for a silent video)
 //   <store>/codes/<code>/meta.json      when it expires, whether it has sound
-//   <store>/codes/<code>/clip.mp4       instead of a sticker: a Status clip,
-//                                       only ever sent in a private chat
+//   <store>/codes/<code>/1.mp4, 2.mp4   instead of a sticker: a Status video
+//                                       in its parts, only ever sent in a
+//                                       private chat
+//   <store>/uploads/<id>-<parts>/       a Status video still arriving
 //   <store>/bot-status.json             written by the bot every minute
 //
 // Kept free of the app's own imports so the tests can load it directly.
@@ -99,28 +101,6 @@ export async function saveStickerCode(
   return saveUnderCode(stored, { sound: Boolean(files.ogg) }, dir, now);
 }
 
-// Clips are up to 16 MB each, so far fewer may wait: at most about 3 GB.
-const MAX_WAITING_CLIPS = 200;
-
-/**
- * Files a Status clip under a new code. The size and length go with it: the
- * bot states them in the message, or WhatsApp works them out by decoding the
- * clip and may then compress it again.
- */
-export async function saveClipCode(
-  clip: Buffer,
-  info: { width: number; height: number; seconds: number },
-  dir = stickerStoreDir(),
-  now = Date.now(),
-): Promise<SavedSticker | null> {
-  await sweepStickerCodes(dir, now);
-  const codes = path.join(dir, "codes");
-  const names = await fsp.readdir(codes).catch(() => [] as string[]);
-  const waiting = names.filter((name) => fs.existsSync(path.join(codes, name, "clip.mp4"))).length;
-  if (waiting >= MAX_WAITING_CLIPS) return null;
-  return saveUnderCode([{ name: "clip.mp4", data: clip }], { kind: "clip", ...info }, dir, now);
-}
-
 async function saveUnderCode(
   files: StoredFile[],
   about: Record<string, unknown>,
@@ -135,34 +115,104 @@ async function saveUnderCode(
   // 40 random bits: a guess has about a one in a trillion chance of naming a
   // waiting sticker, and a code is only good for an hour and once.
   const code = randomBytes(5).toString("hex");
-  const expiresAt = now + STICKER_CODE_TTL_MS;
   const temp = path.join(codes, `.${code}.partial`);
   await fsp.mkdir(temp);
   try {
     for (const file of files) await fsp.writeFile(path.join(temp, file.name), file.data);
-    await fsp.writeFile(
-      path.join(temp, "meta.json"),
-      JSON.stringify({ v: 1, createdAt: now, expiresAt, ...about }),
-    );
-    await fsp.rename(temp, path.join(codes, code));
+    return await giveCode(temp, code, about, dir, now);
   } catch (err) {
     await fsp.rm(temp, { recursive: true, force: true }).catch(() => {});
     throw err;
   }
+}
+
+async function giveCode(folder: string, code: string, about: Record<string, unknown>, dir: string, now: number) {
+  const expiresAt = now + STICKER_CODE_TTL_MS;
+  await fsp.writeFile(path.join(folder, "meta.json"), JSON.stringify({ v: 1, createdAt: now, expiresAt, ...about }));
+  await fsp.rename(folder, path.join(dir, "codes", code));
   return { code, expiresAt };
 }
 
-/** Deletes stickers whose code ran out unused, and any half written folder. */
-export async function sweepStickerCodes(dir = stickerStoreDir(), now = Date.now()): Promise<number> {
-  const codes = path.join(dir, "codes");
-  let names: string[];
+// ---- Status videos ---------------------------------------------------------
+//
+// A Status video arrives in its parts, one request each, so a phone that loses
+// its connection sends one part again and not all of them. When every part is
+// here they get one code together.
+
+/** Past this little free space no more are taken: they must never fill the disk. */
+const KEEP_FREE_BYTES = 15_000_000_000;
+
+export async function roomForClips(dir = stickerStoreDir()): Promise<boolean> {
+  const disk = await fsp.statfs(dir);
+  return disk.bavail * disk.bsize > KEEP_FREE_BYTES;
+}
+
+/**
+ * Where a video's parts are collected, as 1.mp4, 2.mp4 and so on. The page makes
+ * the id, 32 random hex digits; null for anything else.
+ */
+export function clipUploadFolder(id: string, parts: number, dir = stickerStoreDir()): string | null {
+  return /^[0-9a-f]{32}$/.test(id) ? path.join(dir, "uploads", `${id}-${parts}`) : null;
+}
+
+/** Makes that folder. False when it is there already: the same part sent again. */
+export async function startClipUpload(folder: string): Promise<boolean> {
+  await fsp.mkdir(path.dirname(folder), { recursive: true });
   try {
-    names = await fsp.readdir(codes);
-  } catch {
-    return 0;
+    await fsp.mkdir(folder);
+    return true;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw err;
   }
+}
+
+// Made from the id, so a page that missed our answer can ask again and is given
+// the same code. Nobody else knows the id.
+const clipCode = (id: string) => createHash("sha256").update(id).digest("hex").slice(0, 10);
+
+/**
+ * Files a whole Status video under one code. The sizes and lengths go with it:
+ * the bot states them in each message, or WhatsApp works them out by decoding
+ * the clip and may then compress it again.
+ */
+export async function saveClipCode(
+  id: string,
+  about: { caption: string; clips: { width: number; height: number; seconds: number }[] },
+  dir = stickerStoreDir(),
+  now = Date.now(),
+): Promise<SavedSticker> {
+  await fsp.mkdir(path.join(dir, "codes"), { recursive: true });
+  const folder = clipUploadFolder(id, about.clips.length, dir);
+  if (!folder) throw new Error("bad upload id");
+  return giveCode(folder, clipCode(id), { kind: "clip", ...about }, dir, now);
+}
+
+/** The code an upload was given before, while it still waits. */
+export async function findClipCode(id: string, dir = stickerStoreDir()): Promise<SavedSticker | null> {
+  const code = clipCode(id);
+  try {
+    const meta = JSON.parse(await fsp.readFile(path.join(dir, "codes", code, "meta.json"), "utf8"));
+    return { code, expiresAt: Number(meta.expiresAt) };
+  } catch {
+    return null;
+  }
+}
+
+/** Deletes what nobody asked for in time: stickers, Status videos, and anything half written. */
+export async function sweepStickerCodes(dir = stickerStoreDir(), now = Date.now()): Promise<number> {
   let removed = 0;
-  for (const name of names) {
+  const uploads = path.join(dir, "uploads");
+  for (const name of await fsp.readdir(uploads).catch(() => [] as string[])) {
+    const folder = path.join(uploads, name);
+    const changed = (await fsp.stat(folder).catch(() => null))?.mtimeMs ?? now;
+    if (now - changed > STICKER_CODE_TTL_MS) {
+      await fsp.rm(folder, { recursive: true, force: true }).catch(() => {});
+      removed++;
+    }
+  }
+  const codes = path.join(dir, "codes");
+  for (const name of await fsp.readdir(codes).catch(() => [] as string[])) {
     const folder = path.join(codes, name);
     let expired = false;
     if (CODE_PATTERN.test(name)) {
@@ -199,8 +249,10 @@ export async function sweepStickerCodes(dir = stickerStoreDir(), now = Date.now(
 // beside the counts, and never leaves the server.
 
 export const STICKERS_PER_DAY = 5;
-/** Status clips are counted apart: a 5 minute video makes about ten parts. */
-export const CLIPS_PER_DAY = 10;
+/** Status clips are counted apart, by the bot for each person: a 5 minute video makes up to ten. */
+export const CLIPS_PER_DAY = 20;
+// The site only sees an address, and a phone network puts many people behind one.
+const CLIPS_PER_ADDRESS = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 type Counts = Record<string, number[]>;
@@ -262,26 +314,31 @@ export type StickerQuota =
  * When none are left, says when the oldest of the day's runs out.
  */
 export function takeStickerQuota(owner: string, dir = stickerStoreDir(), now = Date.now()): Promise<StickerQuota> {
-  return takeDaily("daily.json", STICKERS_PER_DAY, owner, dir, now);
+  return takeDaily("daily.json", STICKERS_PER_DAY, owner, 1, dir, now);
 }
 
-/** The same for one of this visitor's daily Status clips. */
-export function takeClipQuota(owner: string, dir = stickerStoreDir(), now = Date.now()): Promise<StickerQuota> {
-  return takeDaily("daily-clips.json", CLIPS_PER_DAY, owner, dir, now);
+/** The same for a Status video's parts, all of them or none. */
+export function takeClipQuota(
+  owner: string,
+  parts: number,
+  dir = stickerStoreDir(),
+  now = Date.now(),
+): Promise<StickerQuota> {
+  return takeDaily("daily-clips.json", CLIPS_PER_ADDRESS, owner, parts, dir, now);
 }
 
-function takeDaily(name: string, max: number, owner: string, dir: string, now: number): Promise<StickerQuota> {
+function takeDaily(name: string, max: number, owner: string, many: number, dir: string, now: number): Promise<StickerQuota> {
   return serial(async () => {
     await fsp.mkdir(dir, { recursive: true });
     const file = path.join(dir, name);
     const key = createHash("sha256").update(`${await salt(dir)}:${owner}`).digest("hex").slice(0, 32);
     const counts = prune(await readCounts(file), now);
     const times = counts[key] ?? [];
-    if (times.length >= max) {
+    if (times.length + many > max) {
       await writeCounts(file, counts);
-      return { ok: false as const, retryAt: Math.min(...times) + DAY_MS };
+      return { ok: false as const, retryAt: Math.min(now, ...times) + DAY_MS };
     }
-    counts[key] = [...times, now];
+    counts[key] = [...times, ...Array<number>(many).fill(now)];
     await writeCounts(file, counts);
     return {
       ok: true as const,
@@ -291,7 +348,7 @@ function takeDaily(name: string, max: number, owner: string, dir: string, now: n
           const mine = later[key];
           if (!Array.isArray(mine)) return;
           const at = mine.indexOf(now);
-          if (at >= 0) mine.splice(at, 1);
+          if (at >= 0) mine.splice(at, many);
           await writeCounts(file, prune(later, Date.now()));
         }),
     };

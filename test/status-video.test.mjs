@@ -8,28 +8,36 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import {
   STATUS_AUDIO_KBPS,
+  STATUS_CAPTION_MAX,
+  STATUS_CLIP_RULES,
   STATUS_MAX_BYTES,
+  STATUS_MAX_PARTS,
   STATUS_MAX_SECONDS,
   STATUS_PART_SECONDS,
   STATUS_PRESETS,
-  cropFor,
+  cleanCaption,
+  clipRate,
+  placePicture,
   splitParts,
   squarePixelSps,
   tagSquarePixels,
   videoBitrate,
 } from "../src/lib/status-clip.ts";
 import * as guide from "../src/content/status-video-guide.ts";
+import { copyPlane } from "../src/lib/status-frames.ts";
 import { sitePaths } from "../src/lib/site-paths.ts";
 
 const read = (p) => fs.readFileSync(p, "utf8");
 
-test("a video is cut into parts that follow on and never pass the chosen length", () => {
+test("a video is cut into parts that follow on, run at most two seconds over, and leave no tiny one", () => {
   for (const length of STATUS_PART_SECONDS) {
-    for (const duration of [0.4, 5, 29.9, 30, 31, 47, 60, 61, 90, 299, 300, 4000]) {
+    for (const duration of [0.4, 5, 29.9, 30, 31, 32.1, 47, 60, 61, 62.5, 64.5, 90, 94, 96.1, 299, 300, 4000]) {
       const parts = splitParts(duration, length);
       assert.equal(parts[0].start, 0);
+      assert.ok(parts.length <= STATUS_MAX_PARTS);
       parts.forEach((p, i) => {
-        assert.ok(p.end > p.start && p.end - p.start <= length, `${duration}s in ${length}s parts`);
+        assert.ok(p.end > p.start && p.end - p.start <= length + 2.01, `${duration}s in ${length}s parts`);
+        assert.ok(p.end - p.start < STATUS_CLIP_RULES.maxSeconds);
         if (i) assert.equal(p.start, parts[i - 1].end);
       });
       const covered = Math.min(duration, STATUS_MAX_SECONDS);
@@ -39,25 +47,72 @@ test("a video is cut into parts that follow on and never pass the chosen length"
   }
 });
 
+test("a minute and a half makes three half minutes, even when it runs a little over", () => {
+  const lengths = (duration, part) => splitParts(duration, part).map((p) => Math.round(p.end - p.start));
+  for (const duration of [89.9, 90, 90.4, 91.5]) assert.equal(splitParts(duration, 30).length, 3, String(duration));
+  assert.deepEqual(lengths(90, 30), [30, 30, 30]);
+  assert.deepEqual(lengths(90, 60), [60, 30]);
+  assert.deepEqual(lengths(120.3, 60), [60, 60]);
+  assert.deepEqual(lengths(300, 60), [60, 60, 60, 60, 60]);
+  assert.equal(STATUS_PART_SECONDS[0], 60, "the suggested length comes first");
+});
+
 test("every part fits under the size limit with its sound", () => {
   for (const preset of Object.values(STATUS_PRESETS)) {
-    for (const seconds of [1, 15, 29.8, 59.8]) {
+    for (const seconds of [1, 15, 32, 62]) {
       const bits = (videoBitrate(preset, seconds) + STATUS_AUDIO_KBPS * 1000) * seconds;
       assert.ok(bits / 8 < STATUS_MAX_BYTES * 0.95);
       assert.ok(videoBitrate(preset, seconds) <= preset.maxKbps * 1000);
+      if (seconds <= 60) assert.equal(videoBitrate(preset, seconds), preset.maxKbps * 1000, "a minute gets full quality");
     }
   }
 });
 
-test("the crop trims an upright video a little and leaves a wide one whole", () => {
+test("the whole picture is kept in its own shape, and an ordinary upright one pixel for pixel", () => {
   const hd = STATUS_PRESETS["1080"];
-  const upright = cropFor(hd, 1080, 1920);
-  assert.equal(upright.width, 1080);
-  assert.equal(upright.height, 1800);
-  assert.equal(upright.top, 60);
-  assert.deepEqual(cropFor(hd, 1920, 1080), { left: 0, top: 0, width: 1920, height: 1080 });
-  // On 720x1280, already 9:16, nothing is cut.
-  assert.deepEqual(cropFor(STATUS_PRESETS["720"], 1080, 1920), { left: 0, top: 0, width: 1080, height: 1920 });
+  const sd = STATUS_PRESETS["720"];
+  assert.deepEqual(placePicture(hd, 1080, 1920), { left: 36, top: 0, width: 1080, height: 1920 });
+  assert.deepEqual(placePicture(sd, 1080, 1920), { left: 0, top: 0, width: 720, height: 1280 });
+  for (const preset of [hd, sd]) {
+    for (const [w, h] of [[1080, 1920], [2160, 3840], [1920, 1080], [3840, 2160], [1080, 1080], [1080, 2340], [478, 850], [853, 480], [64, 48]]) {
+      const p = placePicture(preset, w, h);
+      for (const n of Object.values(p)) assert.equal(n % 2, 0, "even, as H.264 needs");
+      assert.ok(p.left >= 0 && p.top >= 0 && p.left + p.width <= preset.width && p.top + p.height <= preset.height);
+      assert.ok(Math.abs(p.width / w / (p.height / h) - 1) < 0.01, `${w}x${h} is not stretched`);
+      assert.ok(p.width > preset.width - 4 || p.height > preset.height - 4 || (p.width === w && p.height === h), "as large as it fits");
+    }
+  }
+});
+
+test("a video keeps its speed up to 30 frames a second, and faster ones drop evenly", () => {
+  for (const [from, to] of [[23.976, 23.976], [24, 24], [25, 25], [29.97, 29.97], [30, 30], [50, 25], [59.94, 30], [60, 30], [120, 30], [240, 30], [29.3, 30], [24.3, 24], [12, 30]]) {
+    assert.equal(clipRate(from), to, String(from));
+  }
+});
+
+test("a plane of the picture is copied upright whichever way the phone was held", () => {
+  // Three wide, two high, in rows four apart.
+  const from = { data: Uint8Array.of(1, 2, 3, 0, 4, 5, 6, 0), offset: 0, stride: 4, step: 1 };
+  const turned = (turn, columns) => {
+    const to = new Uint8Array(6);
+    copyPlane(from, 3, 2, turn, { data: to, offset: 0, stride: columns, step: 1 });
+    return [...to].join("");
+  };
+  assert.equal(turned(0, 3), "123456");
+  assert.equal(turned(90, 2), "415263");
+  assert.equal(turned(180, 3), "654321");
+  assert.equal(turned(270, 2), "362514");
+  // Every second byte, as the two colours are woven together.
+  const woven = new Uint8Array(6);
+  copyPlane({ data: Uint8Array.of(1, 9, 2, 9, 3, 9), offset: 0, stride: 6, step: 2 }, 3, 1, 0, { data: woven, offset: 1, stride: 6, step: 2 });
+  assert.deepEqual([...woven], [0, 1, 0, 2, 0, 3]);
+});
+
+test("a caption is cleaned and never cut inside an emoji", () => {
+  assert.equal(cleanCaption("  Kandy\r\n\r\n\r\n\r\nday\u0000 one 😀 "), "Kandy\n\nday  one 😀");
+  assert.equal([...cleanCaption("😀".repeat(2000))].length, STATUS_CAPTION_MAX);
+  for (const nothing of [undefined, null, 5, {}, "   "]) assert.equal(cleanCaption(nothing), "");
+  assert.equal(cleanCaption("සිංහල සහ العربية"), "සිංහල සහ العربية");
 });
 
 // Bits as text, padded to whole bytes, and back.
@@ -143,6 +198,10 @@ test("the numbers in the guide are the ones in the code", () => {
   const text = JSON.stringify(guide);
   const hd = STATUS_PRESETS["1080"];
   const sd = STATUS_PRESETS["720"];
+  for (const preset of [hd, sd]) {
+    const minute = Math.round(((preset.maxKbps + STATUS_AUDIO_KBPS) * 60) / 8 / 1000);
+    assert.match(text, new RegExp(`about (${minute}|${minute + 1}) MB`));
+  }
   assert.ok(text.includes(`${hd.width} by ${hd.height}`));
   assert.ok(text.includes(`${sd.width} by ${sd.height}`));
   assert.ok(text.includes(`under ${STATUS_MAX_BYTES / 1e6} MB`));
