@@ -159,7 +159,7 @@ A film is three files with one new name, letters, numbers and hyphens only:
 
 - `media/<name>.mp4` goes to the visitors. Make it with our own compressor at
   720p, at most 60 seconds. Anything else is not accepted.
-- `public/film/<name>.mp4` is a light copy to watch on the page, about 6 MB.
+- `public/film/<name>.mp4` is a light copy to watch on the page, 6 to 7 MB.
 - `public/film/<name>.jpg` is its first picture.
 
 Push them, then choose the film on `/admin/campaign` under "What WhatsApp sends".
@@ -174,7 +174,7 @@ browsers keep the two files in `public/film` for a year.
 - Always know that the film arrived. A phone that is off says so later, and when
   the bot restarts in between, that answer is lost. "Sent" is enough to go on.
 - Promise that the caption comes along when the film is forwarded. It can be
-  copied on the page, and our address is in the film's last picture.
+  copied on the page, and our address is shown in the film, near its end.
 - Know the country for certain. A VPN or a new address can be placed wrongly.
 - Recognise somebody in another browser, or after they deleted their cookies.
   They find the lock once more. The same goes for people who used the compressor
@@ -182,8 +182,9 @@ browsers keep the two files in `public/film` for a year.
 
 ## Decided here, please check
 
-- The film is the 59.5 second cut, because one Status of up to 60 seconds goes
-  through best. The whole story is 107.8 seconds and would need two.
+- The film is the owner's own cut of 59 seconds (`siripala-2`), because one Status
+  of up to 60 seconds goes through best. The whole story is 107.8 seconds and
+  would need two. The first cut, `siripala`, can still be chosen.
 - It goes out at 720p and 23 MB. On a phone's screen that measured practically
   the same as the original (VMAF, phone model), at half the weight of 1080p.
 - The caption has the long address. Change it to `https://pasteandsave.com/hd` on
@@ -231,7 +232,7 @@ New:
 - `src/app/api/campaign`, `src/app/api/admin/campaign`, `src/app/admin/campaign`
 - `src/components/StatusCampaign.tsx`, `ask-campaign.ts`, `use-share-film.ts`, `admin/CampaignButtons.tsx`, `admin/CampaignEditor.tsx`, and `src/lib/share-kind.ts`
 - `ops/wabot/campaign.mjs`
-- `media/siripala.mp4`, `public/film/siripala.mp4`, `public/film/siripala.jpg`, `public/film/lock-1.svg`, `public/film/lock-wide-1.svg`
+- `media/siripala.mp4` and `siripala-2.mp4`, the `.mp4` and `.jpg` of both in `public/film`, `public/film/lock-1.svg`, `public/film/lock-wide-1.svg`
 - `test/campaign.test.mjs`, `test/campaign-bot.test.mjs`, `test/fake-whatsapp.mjs`
 
 Changed:

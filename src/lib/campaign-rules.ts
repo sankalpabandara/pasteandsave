@@ -48,11 +48,11 @@ export type CampaignSettings = {
 export const CAMPAIGN_DEFAULTS: CampaignSettings = {
   on: false,
   id: "siripala",
-  version: 1,
+  version: 2,
   countries: ["LK"],
   from: null,
   until: null,
-  film: "siripala.mp4",
+  film: "siripala-2.mp4",
   link: "https://pasteandsave.com/whatsapp-status-video-compressor",
   caption: "",
   message: "",
