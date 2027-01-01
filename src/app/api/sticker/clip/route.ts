@@ -4,6 +4,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import type { ReadableStream as NodeWebStream } from "node:stream/web";
 import type { NextRequest } from "next/server";
+import { mayUseCompressor } from "@/lib/campaign";
 import { checkClip } from "@/lib/clip-check";
 import { STATUS_CLIP_RULES, STATUS_MAX_BYTES, STATUS_MAX_PARTS, cleanCaption } from "@/lib/status-clip";
 import {
@@ -35,6 +36,10 @@ export const runtime = "nodejs";
 //
 // made says how long the visitor's device took, and nothing about who it was.
 //
+// The first request also says &pass=<pass>, which the page was given when the
+// compressor opened. While the campaign runs (src/lib/campaign.ts), a visitor it
+// is for cannot start an upload without one.
+//
 // Pages opened before January 2027 send each part whole: no at, no first request.
 //
 // The answer to the POST is the address of our WhatsApp chat with a one use
@@ -48,6 +53,7 @@ const fail = (status: number, error: string) => Response.json({ error }, { statu
 const OUTDATED = "This page is out of date. Reload it and try again.";
 const EXPIRED = "The upload took too long. Please try again.";
 const BUSY = "WhatsApp delivery is busy right now. Try again soon, or save the video.";
+const LOCKED = "Save your video, then reload this page to send it with WhatsApp.";
 
 // Only so many pieces are written at once.
 const MAX_AT_ONCE = 40;
@@ -73,7 +79,9 @@ function open(request: NextRequest) {
 const sweepLater = () => void setTimeout(() => void sweepStickerCodes().catch(() => {}), STICKER_CODE_TTL_MS + 60_000).unref();
 
 /** Makes room for a new video. The answer that turns the visitor away when there is none. */
-async function begin(ip: string, parts: number, folder: string): Promise<Response | null> {
+async function begin(request: NextRequest, ip: string, parts: number, folder: string): Promise<Response | null> {
+  // Asked once: no later request can do anything without the folder made here.
+  if (!(await mayUseCompressor(request, request.nextUrl.searchParams.get("pass")))) return fail(403, LOCKED);
   if (!(await startClipUpload(folder))) return null;
   const turnedAway = !(await roomForClips())
     ? BUSY
@@ -103,7 +111,7 @@ export async function PUT(request: NextRequest) {
   writing++;
   try {
     if (part === 1 && !params.has("at")) {
-      const turnedAway = await begin(ip, parts, folder);
+      const turnedAway = await begin(request, ip, parts, folder);
       if (turnedAway) return turnedAway;
     }
     if (!params.has("part")) return Response.json({ ok: true });

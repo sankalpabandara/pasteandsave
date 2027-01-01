@@ -29,6 +29,7 @@ import {
   SenderLimit,
   claimSticker,
   findCode,
+  hidePeople,
   messageText,
   readFields,
   releaseSticker,
@@ -262,7 +263,7 @@ test("the site offers codes only while the bot says it is up, recently, with a r
       return readBotStatus(dir, now);
     };
     const invite = "https://chat.whatsapp.com/AbCdEfGhIjKlMnOpQrStUv";
-    assert.deepEqual(check({ ready: true, invite, updatedAt: now - 30_000 }), { invite, number: null });
+    assert.deepEqual(check({ ready: true, invite, updatedAt: now - 30_000 }), { invite, number: null, campaign: false, films: 0 });
     assert.equal(check({ ready: true, invite, updatedAt: now - 10 * 60_000 }), null, "stale");
     assert.equal(check({ ready: false, invite, updatedAt: now }), null, "not ready");
     assert.equal(check({ ready: true, invite: "https://evil.example/x", updatedAt: now }), null, "not a group invite");
@@ -330,6 +331,23 @@ test("a sender is slowed down after too many in the window", () => {
   assert.deepEqual([1, 2, 3, 4].map(() => limit.take("a", 0)), [true, true, true, false]);
   assert.equal(limit.take("b", 0), true, "others unaffected");
   assert.equal(limit.take("a", 1500), true, "the window moves on");
+});
+
+test("a sender is forgotten when the window is over, and asking remembers nobody", async () => {
+  const limit = new SenderLimit(3, 40);
+  limit.record("a");
+  assert.equal(limit.allowed("b"), true);
+  assert.deepEqual([...limit.hits.keys()], ["a"]);
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(limit.hits.size, 0);
+});
+
+test("the log names nobody", () => {
+  const line = '{"level":40,"time":1798779600000,"key":{"remoteJid":"94770000001:12@s.whatsapp.net","id":"3EB0123456789"},"to":"200000000000001_1@lid"}';
+  assert.equal(hidePeople(line), line.replace("94770000001", "someone").replace("200000000000001", "someone"));
+  assert.equal(hidePeople('"participant":"200000000000001@lid","participantUsername":"some.body"'), '"participant":"someone@lid","participantUsername":"someone"');
+  const ours = 'using existing group "PasteAndSave Stickers" 120363000000000000@g.us, sent clip 0123456789 (1152x1920)';
+  assert.equal(hidePeople(ours), ours);
 });
 
 test("the sticker message wraps the sound the way WhatsApp does, and drops the wrapper when silent", () => {

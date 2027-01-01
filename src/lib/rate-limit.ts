@@ -65,7 +65,7 @@ export function rateLimit(key: string, limit: number, windowMs: number): boolean
  * deployment. Adding a CDN would put its address last instead, and the number
  * of hops to skip would have to move with it.
  */
-export function clientIp(request: Request): string {
+export function clientIp(request: { headers: Pick<Headers, "get"> }): string {
   const xff = request.headers.get("x-forwarded-for");
   if (xff) {
     const hops = xff

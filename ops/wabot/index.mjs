@@ -8,7 +8,8 @@
 // group's invite link is; the site only hands out codes while it is.
 //
 // It also sends WhatsApp Status clips made on the site, by the same kind of
-// code, but only in a private chat: a clip is somebody's own video.
+// code, but only in a private chat: a clip is somebody's own video. And it
+// sends our campaign's film, see campaign.mjs.
 //
 // Runs on the server as its own pm2 process, from a copy of this folder at
 // /opt/wabot. See README.md for linking a number and updating.
@@ -23,6 +24,7 @@ import makeWASocket, {
   Browsers,
   DisconnectReason,
   fetchLatestBaileysVersion,
+  generateMessageIDV2,
   generateWAMessageFromContent,
   prepareWAMessageMedia,
   proto,
@@ -30,6 +32,7 @@ import makeWASocket, {
   // rules do not read it as one.
   useMultiFileAuthState as loadAuthState,
 } from "baileys";
+import { campaignBot, findUnlock } from "./campaign.mjs";
 import {
   SenderLimit,
   checkSoundStickerEncoding,
@@ -38,6 +41,7 @@ import {
   clipsIn,
   codeKind,
   findCode,
+  hidePeople,
   messageText,
   numberOf,
   releaseSticker,
@@ -88,15 +92,17 @@ const GROUP_DESCRIPTION =
   `Make a sticker with sound at ${PAGE}, then send the code it gives you here. ` +
   "This bot answers with your sticker within a few seconds. Messages without a code are not answered.";
 
-const logger = pino({ level: process.env.WABOT_LOG_LEVEL || "warn" });
+const logger = pino({ level: process.env.WABOT_LOG_LEVEL || "warn", hooks: { streamWrite: hidePeople } });
 
 function log(...parts) {
-  console.log(new Date().toISOString(), ...parts);
+  console.log(new Date().toISOString(), ...parts.map((part) => hidePeople(String(part))));
 }
 
+let writes = 0;
 async function writeJsonAtomic(file, value) {
   await fsp.mkdir(path.dirname(file), { recursive: true });
-  const temp = `${file}.${process.pid}.tmp`;
+  // A name of its own each time, as two writes can come at the same moment.
+  const temp = `${file}.${process.pid}-${++writes}.tmp`;
   await fsp.writeFile(temp, JSON.stringify(value, null, 2));
   await fsp.rename(temp, file);
 }
@@ -114,9 +120,22 @@ function readState() {
 
 let status = { ready: false, invite: null, number: null, reason: "starting" };
 
+const campaign = campaignBot({
+  store: STORE,
+  // Apart from the codes, so nobody waits for the film behind somebody's long video.
+  queue: lane(),
+  send: async (chat, content, options) =>
+    remember(await withTimeout(sock.sendMessage(chat, content, options), CLIP_SEND_TIMEOUT_MS)),
+  newId: () => generateMessageIDV2(sock.user?.id),
+  thumbnail,
+  log,
+});
+
 async function publishStatus() {
   try {
-    await writeJsonAtomic(path.join(STORE, "bot-status.json"), { ...status, updatedAt: Date.now() });
+    // campaign says that this bot knows the campaign's codes.
+    const now = { ...status, campaign: true, films: campaign.films(), updatedAt: Date.now() };
+    await writeJsonAtomic(path.join(STORE, "bot-status.json"), now);
   } catch (err) {
     log("could not write the status file:", err?.message || err);
   }
@@ -150,6 +169,11 @@ const groupCache = new Map();
 // Recently sent messages, for when a phone fails to decrypt one and asks for
 // it again.
 const sent = new Map();
+
+function remember(message) {
+  sent.set(message.key.id, message.message);
+  if (sent.size > 500) sent.delete(sent.keys().next().value);
+}
 
 async function connect() {
   const { state: auth, saveCreds } = await loadAuthState(AUTH_DIR);
@@ -256,8 +280,17 @@ async function connect() {
   socket.ev.on("group-participants.update", (u) => groupCache.delete(u.id));
 
   socket.ev.on("messages.upsert", ({ messages, type }) => {
+    // A receipt that comes right after sending can be folded into our own message.
+    for (const m of messages) if (m.key.fromMe && m.status >= 3) campaign.arrived(m.key.id);
     if (type !== "notify") return;
     for (const m of messages) onMessage(m);
+  });
+
+  // What becomes of a message of ours: WhatsApp's server answers that it took it
+  // or why not, and later the phone says that it has it (3) or showed it (4, 5).
+  socket.ws?.on?.("CB:ack,class:message", ({ attrs }) => void campaign.answered(attrs.id, attrs.error));
+  socket.ev.on("messages.update", (updates) => {
+    for (const { key, update } of updates) if (key.fromMe && update.status >= 3) campaign.arrived(key.id);
   });
 }
 
@@ -340,8 +373,34 @@ async function ensureGroup() {
 
 // ---- answering codes -------------------------------------------------------
 
-const queue = [];
-let working = false;
+/** A queue of things to do, one at a time, with a pause after each. */
+function lane() {
+  const queue = [];
+  let working = false;
+  const run = async () => {
+    working = true;
+    while (queue.length > 0) {
+      if (!status.ready) {
+        // Disconnected: wait for the connection to come back, keeping the queue.
+        await new Promise((r) => setTimeout(r, 2000));
+        continue;
+      }
+      try {
+        await queue.shift()();
+      } catch (err) {
+        log("send failed:", err?.message || err);
+      }
+      await new Promise((r) => setTimeout(r, SEND_GAP_MS));
+    }
+    working = false;
+  };
+  return (work) => {
+    if (queue.length >= MAX_QUEUE) return log("queue full, dropping a request");
+    queue.push(work);
+    if (!working) void run();
+  };
+}
+const codes = lane();
 // Senders already told they reached the day's limit, so they are told once.
 const warned = new Set();
 
@@ -378,48 +437,19 @@ function onMessage(m) {
     if (isGroup && !state.groups.includes(chat)) return;
     if (!isGroup && !ANSWER_DIRECT) return;
 
-    const code = findCode(messageText(m.message));
-    if (!code) return;
+    const text = messageText(m.message);
+    const code = findCode(text);
+    const unlock = findUnlock(text);
+    if (!code && !unlock) return;
 
     const sentAt = Number(m.messageTimestamp || 0);
     if (sentAt && Date.now() / 1000 - sentAt > STALE_MESSAGE_S) return;
 
     if (!BURST.take(senderOf(m))) return;
-    if (queue.length >= MAX_QUEUE) {
-      log("queue full, dropping a request");
-      return;
-    }
-    enqueue({ m, code });
+    if (unlock) void campaign.message(unlock, chat, senderOf(m));
+    else codes(() => deliver(m, code));
   } catch (err) {
     log("message handling failed:", err?.message || err);
-  }
-}
-
-function enqueue(item) {
-  queue.push(item);
-  void pump();
-}
-
-async function pump() {
-  if (working) return;
-  working = true;
-  try {
-    while (queue.length > 0) {
-      if (!status.ready) {
-        // Disconnected: wait for the connection to come back, keeping the queue.
-        await new Promise((r) => setTimeout(r, 2000));
-        continue;
-      }
-      const item = queue.shift();
-      try {
-        await deliver(item.m, item.code);
-      } catch (err) {
-        log("send failed:", err?.message || err);
-      }
-      await new Promise((r) => setTimeout(r, SEND_GAP_MS));
-    }
-  } finally {
-    working = false;
   }
 }
 
@@ -472,8 +502,7 @@ async function deliver(m, code) {
 
     const content = soundStickerContent(stickerMessage, audioMessage, quoteOf(m));
     const message = generateWAMessageFromContent(chat, content, { userJid: sock.user.id });
-    sent.set(message.key.id, message.message);
-    if (sent.size > 500) sent.delete(sent.keys().next().value);
+    remember(message);
     await sock.relayMessage(chat, message.message, { messageId: message.key.id });
     DAILY.record(sender);
     log(`sent ${code} to ${chat.endsWith("@g.us") ? "group" : "direct"} ${ogg ? "with" : "without"} sound`);
@@ -535,8 +564,7 @@ async function deliverClip(m, code, sender) {
       if (i > 0) await new Promise((r) => setTimeout(r, SEND_GAP_MS));
       const content = clipContent(clip, await thumbnail(clip.file));
       const message = await withTimeout(sock.sendMessage(chat, content), CLIP_SEND_TIMEOUT_MS);
-      sent.set(message.key.id, message.message);
-      if (sent.size > 500) sent.delete(sent.keys().next().value);
+      remember(message);
       DAILY_CLIPS.record(sender);
       if (clip.letter) watchStatus(m, testClip(clip.letter, message.message));
       await fsp.rm(clip.file, { force: true });
@@ -633,6 +661,7 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, async () => {
     status = { ...status, ready: false, reason: "stopped" };
     await publishStatus();
+    await campaign.idle();
     process.exit(0);
   });
 }

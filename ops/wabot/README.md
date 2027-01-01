@@ -25,6 +25,31 @@ bot publishes its own number in `bot-status.json` so the page can open that
 chat, which makes the number public. With `ANSWER_DIRECT=0` it does not, and
 the page hides its WhatsApp button.
 
+### The campaign's film
+
+While the campaign in front of the Status compressor runs
+(`docs/sri-lanka-campaign.md`), its visitors send `UNLOCK <16 hex digits>` in a
+private chat. `campaign.mjs` answers with our film and its caption, and once
+WhatsApp took the film, with a message on how to share it.
+
+- The codes are in `campaign/codes` in the shared folder. One works once. After
+  a failure it is put back, so the same message works again.
+- The film is in `campaign/film`, put there by the site. It is uploaded to
+  WhatsApp once for everybody and again after 12 hours.
+- What happened goes into the visit's file in `campaign/visits`, one line each.
+  `VIDEO_SENT` means that WhatsApp's server took the film, `VIDEO_DELIVERED` that
+  the phone said it has it. The site decides what that means for the visitor.
+- A person gets a few films a day, counted in memory. `campaign/films.json` has
+  the times of all films of the last 24 hours.
+- `bot-status.json` says `campaign: true` and how many `films` went out. Without
+  that the site asks nobody, so it can be updated before the bot.
+- After a restart the bot no longer knows which message belongs to which visit,
+  and receipts that come late are lost. Visitors can go on all the same.
+
+No number is written into these files, and the log has "someone" where
+WhatsApp's library names a person. The library's own key files in `wabot-auth`
+are named by number, and it needs them.
+
 ### What WhatsApp does to a clip
 
 Whether WhatsApp leaves a forwarded clip alone on its way to Status depends on

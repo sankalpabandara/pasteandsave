@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
+import { cookies, headers } from "next/headers";
 import Link from "next/link";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import JsonLd from "@/components/JsonLd";
+import StatusCampaign, { CampaignVisitor } from "@/components/StatusCampaign";
 import StatusVideoMaker from "@/components/StatusVideoMaker";
 import AdSlot from "@/components/ads/AdSlot";
 import NativeSlot from "@/components/ads/NativeSlot";
@@ -17,6 +19,7 @@ import {
 } from "@/content/status-video-guide";
 import { getDict } from "@/i18n";
 import { agentAlternate } from "@/i18n/meta";
+import { VISIT_COOKIE, campaignGate, campaignPanel, newPass, previewKind } from "@/lib/campaign";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 
 // Rendered per request like the other tool pages, so the ad codes in the
@@ -46,7 +49,17 @@ const RELATED = [
   { href: "/facebook-video-downloader", label: "Facebook downloader" },
 ];
 
-export default function Page() {
+type Props = { searchParams: Promise<{ [key: string]: string | string[] | undefined }> };
+
+export default async function Page({ searchParams }: Props) {
+  const { preview: token, r: word } = await searchParams;
+  const asker = { headers: await headers(), cookies: await cookies() };
+  const { settings, because } = await campaignGate(asker);
+  const preview = previewKind(token);
+  // While the campaign runs, its panel takes the place of the compressor for the
+  // people it is for, and the page does not hold the compressor at all.
+  const panel = preview || because === null ? await campaignPanel(asker, settings, preview && { token: String(token), kind: preview }) : null;
+
   const label = getDict("en").ads.label;
   const base = SITE_URL.replace(/\/$/, "");
   const pageUrl = `${base}${STATUS_VIDEO_PATH}`;
@@ -100,9 +113,14 @@ export default function Page() {
             <p className="mx-auto mt-3 max-w-lg text-neutral-600 dark:text-neutral-400">{STATUS_VIDEO_HERO.tagline}</p>
           </div>
           <div className="mt-7">
-            <StatusVideoMaker />
+            {panel ? (
+              <StatusCampaign {...panel} />
+            ) : (
+              <StatusVideoMaker pass={newPass()} count={because === "access" && asker.cookies.has(VISIT_COOKIE)} />
+            )}
           </div>
         </section>
+        {settings.referral && typeof word === "string" && <CampaignVisitor word={word} />}
 
         <AdSlot slot="toolTop" className="px-4 py-6" label={label} />
 

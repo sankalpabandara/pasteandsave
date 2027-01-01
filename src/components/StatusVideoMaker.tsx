@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type DragEvent } from "react";
+import { askCampaign } from "@/components/ask-campaign";
 import AdSlot from "@/components/ads/AdSlot";
 import { STATUS_VIDEO_HD_SETTING, STATUS_VIDEO_POST_STEPS, STATUS_VIDEO_WHATSAPP_STEPS } from "@/content/status-video-guide";
 import {
@@ -25,6 +26,9 @@ import type { StatusClip, StatusVideo } from "@/lib/status-encoder";
 // Compressing starts as soon as a video is chosen, with the suggested settings,
 // and starts again when they are changed. By the time the visitor taps Compress
 // video, much of the wait is over.
+//
+// pass comes with the page (src/lib/campaign.ts) and lets the clips through to
+// our WhatsApp while a campaign runs.
 
 type Clip = Omit<StatusClip, "blob"> & { url: string; file: File };
 type Source = { duration: number; width: number; height: number };
@@ -116,6 +120,7 @@ function send(method: string, address: string, body: Blob | string, signal: Abor
 /** Sends every clip and gives back the address of the chat with their one code typed in. */
 async function sendAll(
   clips: Clip[],
+  pass: string,
   /** What goes along once they are there. */
   about: () => { caption: string; made: string },
   upload: Upload,
@@ -143,7 +148,7 @@ async function sendAll(
   }
 
   try {
-    if (!upload.open) await steadily("PUT", address, "");
+    if (!upload.open) await steadily("PUT", `${address}&pass=${pass}`, "");
     upload.open = true;
     const pieces = cutPieces(clips.map((clip) => clip.file.size));
     const sent = pieces.map(({ start, end }, i) => (upload.sent.has(i) ? end - start : 0));
@@ -206,7 +211,7 @@ function Choice<T extends string | number>({
   );
 }
 
-export default function StatusVideoMaker() {
+export default function StatusVideoMaker({ pass, count = false }: { pass: string; count?: boolean }) {
   const [stage, setStage] = useState<"empty" | "opening" | "open">("empty");
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -285,6 +290,16 @@ export default function StatusVideoMaker() {
     };
   }, [question]);
 
+  // For somebody who came through the campaign: whether they got to open a video
+  // of their own, and to a finished clip. Each is told once.
+  const reached = view === "done" ? "made" : stage === "open" ? "opened" : null;
+  const toldRef = useRef(new Set<string>());
+  useEffect(() => {
+    if (!count || !reached || toldRef.current.has(reached)) return;
+    toldRef.current.add(reached);
+    void askCampaign({ do: reached }).catch(() => {});
+  }, [count, reached]);
+
   // Leaving in the middle throws the work away, so the browser asks first. And a
   // phone pauses the page when its screen turns off, so the screen stays on.
   const working = view === "working";
@@ -327,7 +342,7 @@ export default function StatusVideoMaker() {
         // A piece that has to be sent again does not turn the number back.
         if (now > percent) set({ kind: "sending", percent: (percent = now) });
       };
-      return sendAll(clips, about, upload, onProgress, controller.signal);
+      return sendAll(clips, pass, about, upload, onProgress, controller.signal);
     };
     try {
       const chat = await attempt().catch((err: SendError) => {

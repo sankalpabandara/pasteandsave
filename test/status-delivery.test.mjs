@@ -5,7 +5,6 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -32,6 +31,7 @@ import {
 } from "../src/lib/sticker-codes.ts";
 import * as guide from "../src/content/status-video-guide.ts";
 import { clipContent, clipsIn, codeKind, numberOf, statusVerdict, testClip } from "../ops/wabot/lib.mjs";
+import { startBot } from "./fake-whatsapp.mjs";
 
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), "status-delivery-"));
 
@@ -216,86 +216,9 @@ test("proxy.ts leaves the clip upload alone", () => {
 
 // ---- the whole bot, with WhatsApp replaced ---------------------------------
 
-const FAKE_BAILEYS = `
-import { createHash } from "node:crypto";
-import fs from "node:fs";
-const out = (x) => process.send(x);
-const enc = { encode: (m, w) => w };
-export const proto = { Message: { encode: () => ({}), StickerMessage: enc, AudioMessage: enc, FutureProofMessage: enc } };
-export const Browsers = { ubuntu: () => [] };
-export const DisconnectReason = { restartRequired: 515, loggedOut: 401 };
-export const fetchLatestBaileysVersion = async () => ({ version: [1] });
-export const useMultiFileAuthState = async () => ({ state: { creds: { registered: true } }, saveCreds() {} });
-export const prepareWAMessageMedia = async (m) => (m.sticker ? { stickerMessage: {} } : { audioMessage: {} });
-export const generateWAMessageFromContent = (_c, message) => ({ key: { id: "s" }, message });
-let failing = null;
-export default function make() {
-  const on = {};
-  process.on("message", (m) => { if ("failing" in m) failing = m.failing; else on["messages.upsert"]({ type: "notify", messages: [m] }); });
-  setTimeout(() => on["connection.update"]({ connection: "open" }), 20);
-  return {
-    user: { id: "15550001111:3@s.whatsapp.net" }, authState: { creds: { registered: true } },
-    ev: { on: (n, f) => { on[n] = f; } },
-    groupMetadata: async () => ({ participants: [] }), groupInviteCode: async () => "AbCdEfGhIjKlMnOp",
-    relayMessage: async (chat) => out({ chat, sticker: true }),
-    sendMessage: async (chat, c) => {
-      if (c.video && failing && fs.readFileSync(c.video.url, "latin1").endsWith(failing)) throw new Error("upload failed");
-      out(c.video ? { chat, clip: fs.readFileSync(c.video.url, "latin1"), width: c.width, height: c.height, seconds: c.seconds, ...(c.caption && { caption: c.caption }) } : { chat, text: c.text });
-      if (!c.video) return { key: { id: "v" }, message: {} };
-      const file = fs.readFileSync(c.video.url);
-      const fileSha256 = createHash("sha256").update(file).digest();
-      return { key: { id: "v" }, message: { videoMessage: { seconds: c.seconds, fileLength: file.length, fileSha256 } } };
-    },
-  };
-}`;
-
 test("the bot sends clips privately, never to the group, and stickers as before", { timeout: 60_000 }, async (t) => {
-  const dir = temp();
-  const pkg = (name, code) => {
-    const at = path.join(dir, "node_modules", name);
-    fs.mkdirSync(at, { recursive: true });
-    fs.writeFileSync(path.join(at, "package.json"), JSON.stringify({ name, type: "module", main: "index.js" }));
-    fs.writeFileSync(path.join(at, "index.js"), code);
-  };
-  pkg("baileys", FAKE_BAILEYS);
-  pkg("pino", "export default () => ({});");
-  fs.writeFileSync(path.join(dir, "package.json"), '{"type":"module"}');
-  // The sound field check needs the real library; selftest.mjs covers it.
-  fs.writeFileSync(
-    path.join(dir, "lib.mjs"),
-    fs.readFileSync("ops/wabot/lib.mjs", "utf8").replace("export function checkSoundStickerEncoding(proto) {", "$& return true;"),
-  );
-  fs.copyFileSync("ops/wabot/index.mjs", path.join(dir, "index.mjs"));
-  const store = path.join(dir, "store");
-  const state = path.join(dir, "state.json");
-  fs.writeFileSync(state, JSON.stringify({ groups: ["1@g.us"], current: "1@g.us" }));
-
-  const bot = spawn(process.execPath, [path.join(dir, "index.mjs")], {
-    env: { ...process.env, STICKER_STORE_DIR: store, WABOT_AUTH_DIR: path.join(dir, "auth"), WABOT_STATE_FILE: state },
-    stdio: ["ignore", "ignore", "inherit", "ipc"],
-    serialization: "advanced",
-  });
-  t.after(() => bot.kill());
-  const inbox = [];
-  bot.on("message", (m) => inbox.push(m));
-  const next = async () => {
-    for (let i = 0; i < 400 && !inbox.length; i++) await new Promise((r) => setTimeout(r, 25));
-    assert.ok(inbox.length, "the bot said nothing");
-    return inbox.shift();
-  };
-  let id = 0;
-  const say = (chat, code) =>
-    bot.send({
-      key: { remoteJid: chat, participant: chat.endsWith("@g.us") ? "777@lid" : undefined, id: String(++id) },
-      messageTimestamp: Math.floor(Date.now() / 1000),
-      message: { conversation: stickerCodeMessage(code) },
-    });
-
-  const statusFile = path.join(store, "bot-status.json");
-  for (let i = 0; i < 400; i++) {
-    if (fs.existsSync(statusFile) && fs.readFileSync(statusFile, "utf8").includes('"ready": true')) break;
-    await new Promise((r) => setTimeout(r, 25));
-  }
+  const { bot, store, say: type, next, newId } = await startBot(t, temp());
+  const say = (chat, code) => type(chat, stickerCodeMessage(code));
   resetBotStatusCache();
   assert.equal(readBotStatus(store).number, "15550001111");
 
@@ -352,7 +275,7 @@ test("the bot sends clips privately, never to the group, and stickers as before"
   fs.writeFileSync(path.join(tests, "meta.json"), JSON.stringify({ expiresAt: Date.now() + 60_000, kind: "clip", check: true, clips }));
   const post = (participant, seconds, file) =>
     bot.send({
-      key: { remoteJid: "status@broadcast", participant, id: String(++id) },
+      key: { remoteJid: "status@broadcast", participant, id: newId() },
       message: { videoMessage: { width: 720, height: 1280, seconds, fileLength: file.length, fileSha256: createHash("sha256").update(file).digest() } },
     });
   say("999@lid", "00000000bb");

@@ -88,6 +88,11 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
+      // The campaign's film, to watch on the page. A changed film gets a new name.
+      {
+        source: "/film/:file",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
       // The sticker pages let a visitor record their own voice to dub a
       // sticker, so the microphone is allowed there, for the page itself and
       // nothing embedded in it. Every other page keeps it off. Listed after
@@ -148,6 +153,9 @@ const nextConfig: NextConfig = {
         destination: "https://pasteandsave.com/:path*",
         permanent: true,
       },
+      // The short address shown in the campaign's film. Not permanent, so
+      // browsers keep asking and it can lead elsewhere one day.
+      { source: "/hd", destination: "/whatsapp-status-video-compressor?from=hd", permanent: false },
     ];
   },
 };

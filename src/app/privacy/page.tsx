@@ -107,7 +107,15 @@ export default function PrivacyPage() {
           <p>
             When you send the code, our WhatsApp number sees your phone number and your message, like anyone you chat
             with. Stickers are posted in our group, where other members can see them. Status clips are sent only in a
-            private chat. The messages stay in WhatsApp on our side too.
+            private chat. The messages stay in WhatsApp on our side too. WhatsApp protects every chat with keys, and the
+            ones for our chat with you stay on our server, filed under your number, for as long as we use this
+            connection.
+          </p>
+          <p>
+            In some countries, the Status compressor page first asks you to share a video of ours, or to go on without
+            sharing. If you ask for that video on WhatsApp, we see your number and your message in the same way, and use
+            them only to send it to you. Each person can get it a few times a day, so our server counts that by number
+            and forgets the count after a day. We cannot see your Status. The page takes your word for it.
           </p>
         </Section>
 
@@ -118,6 +126,12 @@ export default function PrivacyPage() {
             overwhelming the service for everyone else. Error logs record the
             website a request was aimed at and what went wrong, so problems can
             be diagnosed.
+          </p>
+          <p>
+            Your IP address also tells our server which country you are in. That
+            decides whether the Status compressor page asks you to share our
+            video first. We look it up in a list on our own server and do not
+            keep the answer.
           </p>
           <p>
             Logs are kept only for operating and troubleshooting the service,
@@ -191,6 +205,15 @@ export default function PrivacyPage() {
             dark mode and whether you have accepted the terms notice. That stays
             on your device.
           </p>
+          <p>
+            When the Status compressor page asks you to share our video, it
+            sets a few cookies. One holds a random number for two days, so the
+            page knows which step you are at. One keeps the language you picked
+            there, also for two days. When you go on, one remembers that for up
+            to a year, so you are not asked again. If you came by the link under
+            our video, one can remember that for 30 days, so your visit is
+            counted once. None of them says who you are.
+          </p>
         </Section>
 
         <Section title="Analytics and advertising">
@@ -224,6 +247,8 @@ export default function PrivacyPage() {
             <li>Submitted links: cached in memory for about ten minutes.</li>
             <li>Downloaded files: deleted after delivery, within fifteen minutes at most.</li>
             <li>Stickers and clips waiting for WhatsApp: deleted after delivery, or after about an hour.</li>
+            <li>Your steps when we ask you to share our video: two days, then only as a count.</li>
+            <li>The keys of your WhatsApp chat with us: as long as we use this connection.</li>
             <li>Server and error logs: kept for operating the service.</li>
             <li>Questions from AI assistants: answered and not stored.</li>
             <li>Accounts, download history, payment details: none, because there are none.</li>

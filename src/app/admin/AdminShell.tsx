@@ -13,6 +13,7 @@ const PAGES = [
   { key: "failures", href: "/admin/failures", label: "Failures", dated: true },
   { key: "search", href: "/admin/seo", label: "Search", dated: false },
   { key: "reach", href: "/admin/reach", label: "AI reach", dated: false },
+  { key: "campaign", href: "/admin/campaign", label: "Campaign", dated: true },
   { key: "ads", href: "/admin/ads", label: "Ads", dated: false },
 ] as const;
 
@@ -28,6 +29,7 @@ export default function AdminShell({
   tz,
   range,
   live = true,
+  counted = "Visits are counted without cookies, IP addresses or personal data.",
   children,
 }: {
   page: AdminPage;
@@ -38,6 +40,8 @@ export default function AdminShell({
   range?: RangeDays;
   /** Off where a refresh would only get in the way. */
   live?: boolean;
+  /** How the page's figures are counted, for the last line. */
+  counted?: string;
   children: ReactNode;
 }) {
   const here = PAGES.find((p) => p.key === page)!;
@@ -103,8 +107,7 @@ export default function AdminShell({
         )}
         {children}
         <p className="mt-10 text-[0.8125rem] text-[var(--a-muted)]">
-          Days and times are in your time zone, {tz.replace(/_/g, " ")}. Visits are counted without cookies, IP addresses
-          or personal data.
+          Days and times are in your time zone, {tz.replace(/_/g, " ")}. {counted}
         </p>
       </main>
     </div>

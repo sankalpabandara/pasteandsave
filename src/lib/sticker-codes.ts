@@ -52,8 +52,12 @@ export function stickerStoreDir(): string {
     : "/var/lib/pasteandsave/stickers";
 }
 
-/** number is the bot's own, digits only; null from a bot that cannot send clips. */
-export type BotStatus = { invite: string; number: string | null };
+/**
+ * number is the bot's own, digits only; null from a bot that cannot send clips.
+ * campaign: whether it knows the campaign's codes (ops/wabot/campaign.mjs), and
+ * films: how many of the campaign's films it sent in the last 24 hours.
+ */
+export type BotStatus = { invite: string; number: string | null; campaign: boolean; films: number };
 
 let statusCache: { dir: string; at: number; value: BotStatus | null } | null = null;
 
@@ -69,7 +73,7 @@ export function readBotStatus(dir = stickerStoreDir(), now = Date.now()): BotSta
     const fresh = typeof raw.updatedAt === "number" && now - raw.updatedAt < STATUS_FRESH_MS;
     if (raw.ready === true && fresh && typeof raw.invite === "string" && INVITE_PATTERN.test(raw.invite)) {
       const number = typeof raw.number === "string" && /^[1-9][0-9]{7,14}$/.test(raw.number) ? raw.number : null;
-      value = { invite: raw.invite, number };
+      value = { invite: raw.invite, number, campaign: raw.campaign === true && number !== null, films: Number(raw.films) || 0 };
     }
   } catch {
     value = null;

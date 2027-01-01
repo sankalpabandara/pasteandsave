@@ -1,0 +1,229 @@
+// The words of the Sri Lanka campaign in front of the Status compressor: what
+// the page says, and the two texts our WhatsApp number sends with the film.
+//
+// The Sinhala texts marked as approved were given by the site's owner. They are
+// used letter for letter, dashes included, and a test holds them to that. The
+// rest of the Sinhala, and all of the Tamil, was written for the page.
+//
+// Kept free of imports so the tests can load it directly.
+
+export const CAMPAIGN_LANGS = ["si", "ta", "en"] as const;
+export type CampaignLang = (typeof CAMPAIGN_LANGS)[number];
+export const CAMPAIGN_LANG_NAMES: Record<CampaignLang, string> = { si: "සිංහල", ta: "தமிழ்", en: "English" };
+
+/** Goes under the film, for the people who see the visitor's Status. Approved. {link} is our page. */
+export const FILM_CAPTION = `WhatsApp Status එකක් නිසා සිරිපාලගේ ආප්ප කඩේට වෙච්ච වැඩේ! 😂
+
+ඔයත් ලස්සනට හදපු වීඩියෝවක් WhatsApp Status දැම්මට පස්සේ Quality එක නැති වෙනවද?
+
+මෙන්න ඒකට නොමිලේ විසඳුමක්! 🔥
+
+🔗 {link}
+
+කිසිම App එකක් Install කරන්න ඕනෙත් නෑ. ඔයාගේ යාළුවන්ටත් මේක යවන්න! ❤️🇱🇰`;
+
+/** Comes after the film as a message of its own, for the visitor alone. Approved. */
+export const FILM_MESSAGE = `අපේ අලුත් වැඩකට ඔයාගේ සහයෝගයත් වටිනවා! ❤️🇱🇰
+
+අපි මේ සේවාව හැදුවේ WhatsApp Status දාන හැමෝටම තියෙන පොදු ප්‍රශ්නයකට නොමිලේ විසඳුමක් ලබාදෙන්න.
+
+අපේ අරමුණ මේ සේවාව ලංකාවේ පුළුවන් තරම් පිරිසක් අතරට ගෙනියන එකයි. ඒ වෙනුවෙන් ඔයාගේ WhatsApp Status එකට එක් කරන මේ පුංචි වීඩියෝව අපිට ලොකු සහයෝගයක්.
+
+මේ වීඩියෝව Caption එකත් සමඟ ඔයාගේ WhatsApp Status එකට එක් කරලා, අපේ මේ අලුත් වැඩේ තවත් කෙනෙකුට හඳුන්වලා දෙන්න.
+
+ඉන්පසුව නැවත Website එකට පිවිස ඔයාගේ Access එක සක්‍රීය කරගන්න. මේ සේවාව දිගටම නොමිලේ භාවිත කරන්න පුළුවන්.
+
+අපේ ගමනට ඔයත් කොටසක් වෙනවට ස්තූතියි! ❤️
+
+— Paste & Save Team`;
+
+/** The words an admin can change, per language. */
+export const EDITABLE_WORDS = ["headline", "body", "get", "skip"] as const;
+export type EditableWord = (typeof EDITABLE_WORDS)[number];
+
+export type CampaignWords = {
+  headline: string;
+  /** Paragraphs have an empty line between them. */
+  body: string;
+  get: string;
+  skip: string;
+  /** The four steps, in order. */
+  steps: [string, string, string, string];
+  /** Under the button: what it does. */
+  how: string;
+  number: string;
+  privacy: string;
+  watch: string;
+  filmLabel: string;
+  preparing: string;
+  sendTitle: string;
+  sendBody: string;
+  openAgain: string;
+  notOpen: string;
+  notOpenBody: string;
+  message: string;
+  ourNumber: string;
+  copy: string;
+  copied: string;
+  received: string;
+  sending: string;
+  sent: string;
+  delivered: string;
+  next: string;
+  postSteps: string[];
+  copyCaption: string;
+  confirm: string;
+  skipAfter: string;
+  resend: string;
+  expired: string;
+  failed: string;
+  tooMany: string;
+  offline: string;
+  lost: string;
+  wait: string;
+  done: string;
+  open: string;
+};
+
+export const CAMPAIGN_WORDS: Record<CampaignLang, CampaignWords> = {
+  si: {
+    // Approved, from here to skip.
+    headline: "අපේ අලුත් වැඩකට ඔයාගේ සහයෝගයත් වටිනවා! ❤️🇱🇰",
+    body: `WhatsApp Status දානකොට Video Quality එක නැතිවෙන ප්‍රශ්නෙට අපි මේ නොමිලේ සේවාව හැදුවා. ඒක ලංකාවේ තවත් පිරිසක් අතරට ගෙනියන්න ඔයාගේ WhatsApp Status එකත් අපිට වටිනවා.
+
+අපේ වීඩියෝ එක WhatsApp හරහා ලබාගෙන, Caption එකත් එක්ක ඔයාගේ Status එකට එක් කරන්න. ඉන්පසුව මේ සේවාව දිගටම නොමිලේ භාවිත කරන්න පුළුවන්.`,
+    get: "Get Video on WhatsApp",
+    skip: "වෙනත් ක්‍රමයකින් ඉදිරියට යන්න",
+    steps: ["වීඩියෝ එක ගන්න", "WhatsApp", "Share කරලා එන්න", "ඔයාගේ වීඩියෝව"],
+    how: "Button එක එබුවම WhatsApp එකේ අපේ chat එක open වෙනවා. එතන message එකක් type වෙලා තියෙයි. ඒක Send කළාම වීඩියෝ එක ඒ chat එකටම එනවා.",
+    number: "ඔයා message එකක් එවන නිසා ඔයාගේ WhatsApp number එක අපිට පේනවා. ඒක පාවිච්චි කරන්නේ මේ වීඩියෝ එක යවන්න විතරයි.",
+    privacy: "Privacy policy එක",
+    watch: "වීඩියෝ එක බලන්න",
+    filmLabel: "ඔයාට WhatsApp එකෙන් එන වීඩියෝ එක",
+    preparing: "පොඩ්ඩක් ඉන්න",
+    sendTitle: "දැන් WhatsApp එකේ Send කරන්න",
+    sendBody: "Message එක type වෙලා තියෙනවා. ඒක එහෙම්මම Send කරලා වීඩියෝ එක එනකල් පොඩ්ඩක් ඉන්න.",
+    openAgain: "WhatsApp එකට යන්න",
+    notOpen: "WhatsApp එක open වුණේ නැද්ද?",
+    notOpenBody: "ඔයාගේ phone එකේ WhatsApp එකෙන් මේ message එක මේ number එකට යවන්න.",
+    message: "Message එක",
+    ourNumber: "අපේ WhatsApp number එක",
+    copy: "Copy කරන්න",
+    copied: "Copy වුණා",
+    received: "ඔයාගේ message එක ලැබුණා.",
+    // Approved, these three, and next, confirm, skipAfter and done below.
+    sending: "වීඩියෝ එක WhatsApp එකට යවමින් පවතිනවා...",
+    sent: "වීඩියෝ එක ඔයාගේ WhatsApp එකට යැව්වා!",
+    delivered: "වීඩියෝ එක ඔයාගේ phone එකට ලැබුණා.",
+    next: "වීඩියෝ එක Caption එකත් එක්ක Status එකට එක් කරලා නැවත මෙතනින් ඉදිරියට යන්න.",
+    postSteps: [
+      "WhatsApp chat එකේ වීඩියෝ එක ටිකක් වෙලා ඔබාගෙන ඉඳලා Forward ඔබන්න.",
+      "My status තෝරලා Send කරන්න. වීඩියෝ එක කපන්න එපා.",
+      "Caption එක ආවේ නැත්නම් මෙතනින් copy කරලා paste කරන්න.",
+    ],
+    copyCaption: "Caption එක copy කරන්න",
+    confirm: "I've Shared the Video — Continue",
+    skipAfter: "Continue Without Sharing",
+    resend: "වීඩියෝ එක ආවේ නැත්නම් ආයෙත් ගන්න",
+    expired: "ඒ message එකේ කාලය ඉවරයි. අලුත් එකක් ගන්න.",
+    failed: "වීඩියෝ එක යවන්න බැරි වුණා. ආයෙත් එක පාරක් බලන්න.",
+    tooMany: "අද මේ වීඩියෝ එක තව යවන්න බෑ. කලින් ආපු එක ඔයාගේ WhatsApp chat එකේ ඇති.",
+    offline: "අපේ WhatsApp එක මේ වෙලාවේ වැඩ කරන්නේ නෑ. ඔයාට කෙලින්ම ඉදිරියට යන්න පුළුවන්.",
+    lost: "Internet එක චෙක් කරලා ආයෙත් බලන්න.",
+    wait: "ටිකක් ඉඳලා ආයෙත් බලන්න.",
+    done: "ඔයාගේ සහයෝගයට ස්තූතියි! දැන් ඔයාගේ වීඩියෝව Upload කරන්න පුළුවන්.",
+    open: "දැන් ඔයාගේ වීඩියෝව Upload කරන්න පුළුවන්.",
+  },
+  ta: {
+    headline: "எங்கள் புதிய முயற்சிக்கு உங்கள் ஆதரவும் பெறுமதியானது! ❤️🇱🇰",
+    body: `WhatsApp Status போடும்போது வீடியோவின் தரம் குறைந்துவிடும் பிரச்சினைக்காக இந்த இலவச சேவையை உருவாக்கினோம். இதை இலங்கையில் இன்னும் பலரிடம் கொண்டு செல்ல உங்கள் WhatsApp Status எங்களுக்கு உதவும்.
+
+எங்கள் வீடியோவை WhatsApp மூலம் பெற்று, அதன் Caption உடன் உங்கள் Status இல் போடுங்கள். அதன் பிறகு இந்தச் சேவையைத் தொடர்ந்து இலவசமாகப் பயன்படுத்தலாம்.`,
+    get: "WhatsApp இல் வீடியோவைப் பெறுங்கள்",
+    skip: "வேறு வழியில் தொடருங்கள்",
+    steps: ["வீடியோ பெறுங்கள்", "WhatsApp", "பகிர்ந்து வாருங்கள்", "உங்கள் வீடியோ"],
+    how: "பொத்தானை அழுத்தியதும் WhatsApp இல் எங்கள் chat திறக்கும். அங்கே ஒரு செய்தி ஏற்கனவே எழுதப்பட்டிருக்கும். அதை அனுப்பினால் வீடியோ அதே chat இல் வரும்.",
+    number: "நீங்கள் எங்களுக்குச் செய்தி அனுப்புவதால் உங்கள் WhatsApp எண் எங்களுக்குத் தெரியும். இந்த வீடியோவை அனுப்ப மட்டுமே அதைப் பயன்படுத்துவோம்.",
+    privacy: "தனியுரிமைக் கொள்கை",
+    watch: "வீடியோவைப் பாருங்கள்",
+    filmLabel: "WhatsApp இல் உங்களுக்கு வரும் வீடியோ",
+    preparing: "கொஞ்சம் பொறுங்கள்",
+    sendTitle: "இப்போது WhatsApp இல் அனுப்புங்கள்",
+    sendBody: "செய்தி ஏற்கனவே எழுதப்பட்டுள்ளது. அதை அப்படியே அனுப்பிவிட்டு வீடியோ வரும்வரை கொஞ்சம் பொறுங்கள்.",
+    openAgain: "WhatsApp க்கு செல்லுங்கள்",
+    notOpen: "WhatsApp திறக்கவில்லையா?",
+    notOpenBody: "உங்கள் phone இல் உள்ள WhatsApp இலிருந்து இந்தச் செய்தியை இந்த எண்ணுக்கு அனுப்புங்கள்.",
+    message: "செய்தி",
+    ourNumber: "எங்கள் WhatsApp எண்",
+    copy: "Copy செய்யுங்கள்",
+    copied: "Copy செய்யப்பட்டது",
+    received: "உங்கள் செய்தி கிடைத்தது.",
+    sending: "வீடியோ உங்கள் WhatsApp க்கு அனுப்பப்படுகிறது...",
+    sent: "வீடியோவை உங்கள் WhatsApp க்கு அனுப்பிவிட்டோம்!",
+    delivered: "வீடியோ உங்கள் phone க்கு வந்துவிட்டது.",
+    next: "வீடியோவை Caption உடன் Status இல் போட்டுவிட்டு, மீண்டும் இங்கிருந்து தொடருங்கள்.",
+    postSteps: [
+      "WhatsApp chat இல் வீடியோவைச் சிறிது நேரம் அழுத்திப் பிடித்து Forward ஐத் தேர்ந்தெடுங்கள்.",
+      "My status ஐத் தேர்ந்தெடுத்து அனுப்புங்கள். வீடியோவை வெட்ட வேண்டாம்.",
+      "Caption வரவில்லை என்றால் இங்கிருந்து copy செய்து paste செய்யுங்கள்.",
+    ],
+    copyCaption: "Caption ஐ copy செய்யுங்கள்",
+    confirm: "வீடியோவைப் பகிர்ந்தேன், தொடருங்கள்",
+    skipAfter: "பகிராமல் தொடருங்கள்",
+    resend: "வீடியோ வரவில்லை என்றால் மீண்டும் பெறுங்கள்",
+    expired: "அந்தச் செய்தியின் நேரம் முடிந்துவிட்டது. புதிய ஒன்றைப் பெறுங்கள்.",
+    failed: "வீடியோவை அனுப்ப முடியவில்லை. மீண்டும் ஒருமுறை முயற்சி செய்யுங்கள்.",
+    tooMany: "இன்று இந்த வீடியோவை மேலும் அனுப்ப முடியாது. முன்பு வந்தது உங்கள் WhatsApp chat இல் இருக்கும்.",
+    offline: "எங்கள் WhatsApp இப்போது வேலை செய்யவில்லை. நீங்கள் நேரடியாகத் தொடரலாம்.",
+    lost: "இணைய இணைப்பைச் சரிபார்த்து மீண்டும் முயற்சி செய்யுங்கள்.",
+    wait: "கொஞ்ச நேரம் கழித்து மீண்டும் முயற்சி செய்யுங்கள்.",
+    done: "உங்கள் ஆதரவுக்கு நன்றி! இப்போது உங்கள் வீடியோவைப் போடலாம்.",
+    open: "இப்போது உங்கள் வீடியோவைப் போடலாம்.",
+  },
+  en: {
+    headline: "Your support means a lot to our new project! ❤️🇱🇰",
+    body: `Videos lose their quality when you put them on WhatsApp Status, so we made this free service. Your own WhatsApp Status can help it reach more people in Sri Lanka.
+
+Get our video on WhatsApp and add it to your Status together with its caption. After that you can keep using this service for free.`,
+    get: "Get Video on WhatsApp",
+    skip: "Continue another way",
+    steps: ["Get the video", "WhatsApp", "Share and return", "Your own video"],
+    how: "The button opens our chat in WhatsApp with a message already typed. Send it, and the video comes back in the same chat.",
+    number: "We see your WhatsApp number because you write to us. We only use it to send you this video.",
+    privacy: "Privacy policy",
+    watch: "Watch the video",
+    filmLabel: "The video you get on WhatsApp",
+    preparing: "One moment",
+    sendTitle: "Now tap Send in WhatsApp",
+    sendBody: "The message is already typed. Send it as it is and wait a moment for the video.",
+    openAgain: "Go to WhatsApp",
+    notOpen: "WhatsApp did not open?",
+    notOpenBody: "Send this message to this number from WhatsApp on your phone.",
+    message: "Message",
+    ourNumber: "Our WhatsApp number",
+    copy: "Copy",
+    copied: "Copied",
+    received: "We have your message.",
+    sending: "Sending the video to your WhatsApp...",
+    sent: "We sent the video to your WhatsApp!",
+    delivered: "The video has reached your phone.",
+    next: "Add the video to your Status with its caption, then come back and continue from here.",
+    postSteps: [
+      "In the WhatsApp chat, hold the video and tap Forward.",
+      "Choose My status and send it. Do not trim the video.",
+      "If the caption did not come along, copy it here and paste it.",
+    ],
+    copyCaption: "Copy the caption",
+    confirm: "I've Shared the Video — Continue",
+    skipAfter: "Continue Without Sharing",
+    resend: "Get the video again if it did not come",
+    expired: "That message has run out. Get a new one.",
+    failed: "The video could not be sent. Please try once more.",
+    tooMany: "We cannot send this video to you again today. The one from before is still in your WhatsApp chat.",
+    offline: "Our WhatsApp is not working right now. You can go straight on.",
+    lost: "Check your connection and try again.",
+    wait: "Please try again in a little while.",
+    done: "Thank you for your support! You can upload your video now.",
+    open: "You can upload your video now.",
+  },
+};

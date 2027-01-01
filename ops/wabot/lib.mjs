@@ -259,6 +259,13 @@ export function numberOf(id) {
   return /^([1-9][0-9]{7,14})(?::[0-9]+)?@s\.whatsapp\.net$/.exec(id || "")?.[1] ?? null;
 }
 
+/**
+ * A line for the log without the people in it. WhatsApp's library names who a
+ * message came from when something is wrong with it: number, id and user name.
+ */
+export const hidePeople = (line) =>
+  line.replace(/\d{5,}(?=[\d:._]*@(?!g\.us))/g, "someone").replace(/("\w*username":)"[^"]*"/gi, '$1"someone"');
+
 /** Puts a claimed sticker back, when sending it failed, so the code can be sent again. */
 export async function releaseSticker(store, claimedDir, code) {
   try {
@@ -272,7 +279,8 @@ export async function releaseSticker(store, claimedDir, code) {
 /**
  * Counts each sender's requests in a sliding window. A person who pastes the
  * same message ten times, or a script, is slowed down before WhatsApp
- * notices a flood from this number.
+ * notices a flood from this number. Kept in memory only, and nobody is
+ * remembered for longer than the window.
  */
 export class SenderLimit {
   constructor(max, windowMs) {
@@ -282,9 +290,7 @@ export class SenderLimit {
   }
 
   recent(sender, now = Date.now()) {
-    const recent = (this.hits.get(sender) || []).filter((t) => now - t < this.windowMs);
-    this.hits.set(sender, recent);
-    return recent;
+    return (this.hits.get(sender) ?? []).filter((t) => now - t < this.windowMs);
   }
 
   /** Whether one more would still be within the limit, without counting it. */
@@ -294,8 +300,8 @@ export class SenderLimit {
 
   /** Counts one, whatever the limit says. */
   record(sender, now = Date.now()) {
-    this.recent(sender, now).push(now);
-    this.prune(now);
+    this.hits.set(sender, [...this.recent(sender, now), now]);
+    setTimeout(() => this.forget(), this.windowMs + 1).unref();
   }
 
   /** Counts one if within the limit, and says whether it was. */
@@ -305,10 +311,7 @@ export class SenderLimit {
     return true;
   }
 
-  prune(now) {
-    if (this.hits.size <= 5000) return;
-    for (const [key, times] of this.hits) {
-      if (times.every((t) => now - t >= this.windowMs)) this.hits.delete(key);
-    }
+  forget() {
+    for (const sender of this.hits.keys()) if (this.recent(sender).length === 0) this.hits.delete(sender);
   }
 }

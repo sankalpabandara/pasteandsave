@@ -35,6 +35,7 @@ commit real secrets.
 | `NEXT_PUBLIC_SITE_URL` | yes | e.g. `https://yourdomain.com` |
 | `ADMIN_PASSWORD` | yes | long, unique |
 | `ADMIN_SESSION_SECRET` | yes | `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
+| `CAMPAIGN_SECRET` | optional | signs the campaign's cookies, see `docs/sri-lanka-campaign.md` |
 | `SEO_REPORT_TOKEN` | optional | bearer token for an external cron to trigger the audit |
 | `BIN_DIR` | optional | absolute path to `bin/` if using standalone output |
 | `NEXT_PUBLIC_GA_ID`, `GOOGLE_SERVICE_ACCOUNT_JSON`, `GA4_PROPERTY_ID`, `GSC_SITE_URL` | optional | analytics / Search Console |
