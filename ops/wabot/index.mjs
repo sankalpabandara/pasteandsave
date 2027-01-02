@@ -23,7 +23,7 @@ import pino from "pino";
 import makeWASocket, {
   Browsers,
   DisconnectReason,
-  fetchLatestBaileysVersion,
+  defaultReconnectPolicy,
   generateMessageIDV2,
   generateWAMessageFromContent,
   prepareWAMessageMedia,
@@ -99,11 +99,11 @@ function log(...parts) {
 }
 
 let writes = 0;
-async function writeJsonAtomic(file, value) {
+async function writeJsonAtomic(file, value, mode = 0o666) {
   await fsp.mkdir(path.dirname(file), { recursive: true });
   // A name of its own each time, as two writes can come at the same moment.
   const temp = `${file}.${process.pid}-${++writes}.tmp`;
-  await fsp.writeFile(temp, JSON.stringify(value, null, 2));
+  await fsp.writeFile(temp, JSON.stringify(value, null, 2), { mode });
   await fsp.rename(temp, file);
 }
 
@@ -134,14 +134,14 @@ const campaign = campaignBot({
 // Until when WhatsApp keeps this number from sending.
 let quietUntil = 0;
 
-async function publishStatus() {
-  try {
-    // campaign says that this bot knows the campaign's codes, and that WhatsApp lets it answer them.
+// A heartbeat from an old connection must never overwrite a newer close.
+let publishing = Promise.resolve();
+function publishStatus() {
+  publishing = publishing.then(async () => {
     const now = { ...status, campaign: Date.now() >= quietUntil, films: campaign.films(), updatedAt: Date.now() };
     await writeJsonAtomic(path.join(STORE, "bot-status.json"), now);
-  } catch (err) {
-    log("could not write the status file:", err?.message || err);
-  }
+  }).catch((err) => log("could not write the status file:", err?.message || err));
+  return publishing;
 }
 
 function setStatus(next) {
@@ -167,7 +167,10 @@ try {
 let sock = null;
 let state = readState();
 let pairingTries = 0;
-let reconnectDelay = 2000;
+let connectionId = 0;
+let groupTimer;
+let stopping = false;
+let saving = Promise.resolve();
 const groupCache = new Map();
 // Recently sent messages, for when a phone fails to decrypt one and asks for
 // it again.
@@ -180,15 +183,27 @@ function remember(message) {
 
 async function connect() {
   const { state: auth, saveCreds } = await loadAuthState(AUTH_DIR);
-  let version;
-  try {
-    ({ version } = await fetchLatestBaileysVersion());
-  } catch {
-    version = undefined;
-  }
+  const pairingFile = path.join(path.dirname(STATE_FILE), "wabot-pairing.json");
+  let askedForCode = false;
+  // Baileys can set registered and me before the phone confirms the pairing.
+  const { pairingCode, account, signalIdentities, me } = auth.creds;
+  const pending = pairingCode && !account && !signalIdentities?.length;
+  let linked = Boolean(me?.id && !pending);
+  let refused = false;
+  // Keep the same socket, listeners, credentials and group delivery state on a
+  // network drop. Baileys owns all reconnects and uses its tested Web version.
   const socket = makeWASocket({
     auth,
-    version,
+    autoConnect: false,
+    reconnect(context) {
+      if (stopping || refused) return false;
+      // Unused phone codes can expire locally. Only renew while linking for
+      // the first time. Never discard the auth directory on a socket close.
+      if (!linked && askedForCode && context.statusCode === DisconnectReason.timedOut) {
+        return pairingTries < MAX_PAIRING_TRIES ? 2000 : false;
+      }
+      return defaultReconnectPolicy(context);
+    },
     logger,
     browser: Browsers.ubuntu("Chrome"),
     markOnlineOnConnect: false,
@@ -207,13 +222,23 @@ async function connect() {
     getMessage: async (key) => (key.fromMe ? sent.get(key.id) : undefined),
   });
   sock = socket;
-  let askedForCode = false;
 
-  socket.ev.on("creds.update", saveCreds);
+  socket.ev.on("creds.update", () => {
+    saving = saving.then(() => saveCreds()).catch((err) => {
+      log("credential save failed", err?.code || "unknown");
+    });
+  });
 
   socket.ev.on("connection.update", async (update) => {
-    if (socket !== sock) return;
+    if (stopping) return;
     const { connection, lastDisconnect, qr, reachoutTimeLock: pause } = update;
+    if (connection === "connecting") askedForCode = false;
+    if (update.isNewLogin) linked = true;
+    if (update.loginFailure) {
+      const kind = update.loginFailure.kind;
+      refused = ["logged-out", "temporarily-banned", "locked", "banned", "client-outdated", "bad-client"].includes(kind);
+      log("WhatsApp login failed", kind);
+    }
 
     if (pause) {
       // The website does not send anybody here for the campaign's film until this is over.
@@ -222,7 +247,7 @@ async function connect() {
       void publishStatus();
     }
 
-    if (qr && !socket.authState.creds.registered) {
+    if (qr && !linked) {
       setStatus({ ready: false, reason: "not linked" });
       if (!BOT_NUMBER) {
         log("not linked: start with BOT_NUMBER set to the spare number to get a pairing code");
@@ -230,10 +255,12 @@ async function connect() {
         askedForCode = true;
         pairingTries++;
         try {
+          const attempt = connectionId;
           const code = await socket.requestPairingCode(BOT_NUMBER);
+          if (attempt !== connectionId || linked || stopping) return;
           const shown = code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
-          log(`PAIRING CODE ${shown} (try ${pairingTries}): on the spare phone open WhatsApp, Linked devices, Link a device, Link with phone number instead, and type it`);
-          await writeJsonAtomic(path.join(path.dirname(STATE_FILE), "wabot-pairing.json"), { code: shown, at: Date.now() });
+          await writeJsonAtomic(pairingFile, { code: shown, at: Date.now() }, 0o600);
+          log(`pairing code available in ${pairingFile} (try ${pairingTries})`);
         } catch (err) {
           log("pairing code request failed:", err?.message || err);
         }
@@ -241,46 +268,27 @@ async function connect() {
     }
 
     if (connection === "open") {
-      reconnectDelay = 2000;
+      linked = true;
       pairingTries = 0;
-      fsp.rm(path.join(path.dirname(STATE_FILE), "wabot-pairing.json"), { force: true }).catch(() => {});
-      log(`connected as ${socket.user?.id}`);
-      try {
-        await ensureGroup();
-      } catch (err) {
-        log("could not set up the group:", err?.message || err);
-        setStatus({ ready: false, reason: "no group" });
-      }
+      void fsp.rm(pairingFile, { force: true }).catch(() => {});
+      log("WhatsApp connected");
+      clearTimeout(groupTimer);
+      void checkGroup(++connectionId);
     }
 
     if (connection === "close") {
+      connectionId++;
+      clearTimeout(groupTimer);
+      groupCache.clear();
+      void fsp.rm(pairingFile, { force: true }).catch(() => {});
       const code = lastDisconnect?.error?.output?.statusCode;
-      setStatus({ ready: false, reason: `disconnected ${code ?? ""}`.trim() });
-      if (!socket.authState.creds.registered && code !== DisconnectReason.restartRequired) {
-        // Linking never finished: a pairing code ran out unused. The half
-        // made session now fails to log in (WhatsApp answers 401, which looks
-        // like a log out), so it is cleared and a fresh code asked for.
-        await fsp.rm(AUTH_DIR, { recursive: true, force: true }).catch(() => {});
-        await fsp.mkdir(AUTH_DIR, { recursive: true, mode: 0o700 }).catch(() => {});
-        if (BOT_NUMBER && pairingTries >= MAX_PAIRING_TRIES) {
-          setStatus({ ready: false, reason: "not linked" });
-          log(`no pairing code was used after ${MAX_PAIRING_TRIES} tries; restart the bot for more`);
-          return;
-        }
-        log("not linked yet, starting a fresh link");
-        setTimeout(() => void connect().catch((err) => log("reconnect failed:", err?.message || err)), 2000);
-        return;
-      }
+      const type = lastDisconnect?.error?.data?.attrs?.type;
+      const detail = ["device_removed", "replaced"].includes(type) ? type : "";
+      setStatus({ ready: false, invite: null, number: null, reason: `disconnected ${code ?? ""}`.trim() });
+      log(`connection closed (${code ?? "unknown"})`, lastDisconnect?.initiatedBy || "unknown", detail);
       if (code === DisconnectReason.loggedOut) {
-        // The phone removed this device. The saved session is useless now;
-        // linking again needs a person, so stop here and say so.
-        log("logged out from the phone. Delete the auth folder and start with BOT_NUMBER to link again.");
-        return;
+        log("WhatsApp removed this device. Phone approval is required to link it again.");
       }
-      const delay = code === DisconnectReason.restartRequired ? 0 : reconnectDelay;
-      reconnectDelay = Math.min(reconnectDelay * 2, 60_000);
-      log(`connection closed (${code ?? "no code"}), reconnecting in ${Math.round(delay / 1000)} s`);
-      setTimeout(() => void connect().catch((err) => log("reconnect failed:", err?.message || err)), delay);
     }
   });
 
@@ -301,6 +309,11 @@ async function connect() {
   socket.ws?.on?.("CB:ack,class:message", ({ attrs }) => void campaign.answered(attrs.id, attrs.error));
   socket.ev.on("messages.update", (updates) => {
     for (const { key, update } of updates) if (key.fromMe && update.status >= 3) campaign.arrived(key.id);
+  });
+  // Register handlers before any connection events. The promise only rejects
+  // if the initial connection ends without another retry.
+  void socket.connect().catch((err) => {
+    if (!stopping) log("WhatsApp connection stopped", err?.output?.statusCode ?? "unknown");
   });
 }
 
@@ -336,49 +349,65 @@ async function createGroup() {
  * publishes its invite. Picks up a group of ours made earlier (or one made
  * by hand on the spare phone with the same name) before making a new one.
  */
-async function ensureGroup() {
+async function ensureGroup(id) {
   let jid = state.current;
 
   if (!jid) {
     const all = await sock.groupFetchAllParticipating();
+    if (id !== connectionId) return;
     const ours = Object.values(all).filter((g) => g.subject === GROUP_NAME || g.subject?.startsWith(`${GROUP_NAME} `));
     for (const g of ours) {
       try {
         await inviteFor(g.id);
+        if (id !== connectionId) return;
         jid = g.id;
         state = { groups: [...new Set([...state.groups, g.id])], current: g.id };
         await writeJsonAtomic(STATE_FILE, state);
         log(`using existing group "${g.subject}" ${g.id}`);
         break;
-      } catch {
-        // Not an admin there; not usable.
+      } catch (err) {
+        if (err?.output?.statusCode !== 403) throw err;
       }
     }
   }
 
   let invite = null;
   if (jid) {
-    try {
-      const meta = await groupMeta(jid);
-      if (meta.participants.length >= GROUP_FULL_AT) {
-        log(`group ${jid} is nearly full (${meta.participants.length}), starting another`);
-        jid = null;
-      } else {
-        invite = await inviteFor(jid);
-      }
-    } catch (err) {
-      log(`group ${jid} is not usable (${err?.message || err}), starting another`);
+    // A failed lookup is not evidence that the group needs replacing.
+    const meta = await groupMeta(jid);
+    if (id !== connectionId) return;
+    if (meta.participants.length >= GROUP_FULL_AT) {
+      log(`group ${jid} is nearly full (${meta.participants.length}), starting another`);
       jid = null;
+    } else {
+      invite = await inviteFor(jid);
     }
   }
   if (!jid) {
+    if (id !== connectionId) return;
     jid = await createGroup();
     invite = await inviteFor(jid);
   }
+  if (id !== connectionId) return;
   // The site offers Status clips only when it knows the number to send people to.
   const number = ANSWER_DIRECT ? numberOf(sock.user?.id) : null;
   setStatus({ ready: true, invite, number, reason: null });
-  log(`ready, invite ${invite}`);
+  log("ready, group verified");
+}
+
+// Recheck while connected. A late response from a previous connection must
+// never mark a removed device ready or schedule another group check.
+async function checkGroup(id) {
+  let delay = 30 * 60_000;
+  try {
+    await ensureGroup(id);
+  } catch (err) {
+    if (id !== connectionId) return;
+    delay = 30_000;
+    log("group check failed, retrying in 30 s", err?.output?.statusCode ?? "unknown");
+    setStatus({ ready: false, reason: "no group" });
+  }
+  if (id === connectionId) groupTimer = setTimeout(() => void checkGroup(id), delay);
 }
 
 // ---- answering codes -------------------------------------------------------
@@ -662,16 +691,18 @@ await fsp.mkdir(path.join(STORE, "codes"), { recursive: true });
 await fsp.mkdir(AUTH_DIR, { recursive: true, mode: 0o700 });
 setInterval(publishStatus, 60_000);
 setInterval(() => void sweep(), 5 * 60 * 1000);
-// Check the group every half hour: still ours, still room, invite unchanged.
-setInterval(() => {
-  if (status.ready) void ensureGroup().catch((err) => log("group check failed:", err?.message || err));
-}, 30 * 60 * 1000);
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, async () => {
+    if (stopping) return;
+    stopping = true;
+    connectionId++;
+    clearTimeout(groupTimer);
     status = { ...status, ready: false, reason: "stopped" };
     await publishStatus();
     await campaign.idle();
+    await sock?.destroy();
+    await saving;
     process.exit(0);
   });
 }

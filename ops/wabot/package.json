@@ -10,10 +10,11 @@
   },
   "scripts": {
     "start": "node index.mjs",
-    "selftest": "node selftest.mjs"
+    "selftest": "node selftest.mjs",
+    "test": "node selftest.mjs && node --experimental-test-module-mocks --test connection.test.mjs"
   },
   "dependencies": {
-    "baileys": "7.3.1",
+    "baileys": "7.4.0",
     "pino": "9.14.0"
   }
 }

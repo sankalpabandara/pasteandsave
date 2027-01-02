@@ -113,7 +113,7 @@ folder on purpose, so its `node_modules` never sits inside the Next build.
 
 ```sh
 rsync -a --delete --exclude node_modules --exclude ecosystem.config.cjs /opt/pasteandsave/ops/wabot/ /opt/wabot/
-cd /opt/wabot && npm ci --omit=dev --ignore-scripts && node selftest.mjs
+cd /opt/wabot && npm ci --omit=dev --ignore-scripts && npm test
 pm2 restart pasteandsave-wabot || pm2 start ecosystem.config.cjs
 pm2 save
 ```
@@ -121,6 +121,15 @@ pm2 save
 `selftest.mjs` must print `ok`. It checks that sticker sound still encodes with
 the installed Baileys, and that clips carry their size, length and streaming
 data. The bot checks the sticker part at start and stays offline if it fails.
+The connection tests run offline on Node 22.24 or newer and use a temporary
+session. They check server ping support, recovery, linking and group readiness.
+
+Baileys manages reconnects on one socket. Temporary network drops (408 and
+428) keep the linked session. A 515 just after pairing is normal. For a 440,
+find the other process using the session before restarting this one. A 401
+means the device has been unlinked and needs approval on the phone. A PM2
+process can be online in any of these states. Check the fresh `ready` flag
+in the site's `bot-status.json` and the latest connection events.
 
 ## Linking the spare number (first time, or after a log out)
 
@@ -128,14 +137,13 @@ data. The bot checks the sticker part at start and stays offline if it fails.
    `BOT_NUMBER` set to the spare number, country code first, digits only.
 2. Have the spare phone ready: WhatsApp, Linked devices, Link a device, then
    "Link with phone number instead".
-3. `pm2 restart pasteandsave-wabot --update-env`, then
-   `pm2 logs pasteandsave-wabot` and type the `PAIRING CODE` it prints. A new
-   code is printed every few minutes until one is used.
-4. When the log says `ready, invite https://chat.whatsapp.com/...` the bot made
-   the group "PasteAndSave Stickers" and the site starts handing out codes.
+3. Restart `pasteandsave-wabot` in PM2. Read the current code from the private
+   `wabot-pairing.json` file listed above. It expires and is removed on connect.
+4. When the log says `ready, group verified`, the site starts handing out codes.
 
-If the phone or WhatsApp removes the linked device, the log says so. Delete
-`/var/lib/pasteandsave/wabot/auth` and link again.
+After a confirmed 401, stop the bot, move the old auth directory aside in the
+same protected location and let the bot create its own directory on startup.
+Keep the group state. Use the phone to approve the new device.
 
 `ops/health-watchdog.sh` looks every two minutes and sends an alert at once when
 the number was removed, and after 15 minutes when the bot is away for another
